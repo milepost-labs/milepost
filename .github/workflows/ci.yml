@@ -76,7 +76,7 @@ jobs:
       # only finds out after a transaction is already submitted. Fail here
       # instead. `networks.testnet` on the four singletons is ignored so a
       # wasm-only regeneration cannot fail for the missing address.
-      - uses: stellar/stellar-cli@300aaf69ab100536678bdb641428b06f06b318ea # v28.0.0
+      - uses: stellar/stellar-cli@f2a7b74175c34585f3b30a1abf42a2d41cbcc390 # v30.0.1
         # Pinned by commit, so the action cannot read the CLI version from its ref.
         with:
           version: 28.0.0
@@ -373,7 +373,7 @@ jobs:
 
       - name: Upload Playwright report on failure
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: browser-checks-report
           path: frontend/playwright-report/
