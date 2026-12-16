@@ -2,7 +2,7 @@ name: ci
 
 on:
   push:
-    branches: [main, dev]
+    branches: [main, main2, dev]
   pull_request:
 
 # Read-only by default. No job here pushes, comments or edits anything; a job
