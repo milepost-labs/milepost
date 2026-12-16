@@ -14,6 +14,7 @@ import { TxSheet } from '../components/state/TxSheet';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { truncateAddress } from '../lib/format';
 import { downloadFile, payeesToCsv } from '../lib/csv';
+import { addressFromInput } from '../lib/explorerAddress';
 import { FIXTURE_PROGRAMMES } from '../fixtures/programmes';
 import { FIXTURE_PAYEES, type PayeeFixture } from '../fixtures/payeeFixtures';
 import { samplesEnabled } from '../lib/samples';
@@ -141,7 +142,12 @@ export const PayeeManagement = () => {
 
   const handleCheckAddress = async () => {
     if (!programme) return;
-    const addr = checkInput.trim();
+    const parsed = addressFromInput(checkInput);
+    if (!parsed.ok) {
+      setCheckError(parsed.reason);
+      return;
+    }
+    const addr = parsed.address;
     if (!PAYEE_ADDRESS.test(addr)) {
       setCheckError('Enter a valid Stellar address.');
       return;
@@ -253,7 +259,12 @@ export const PayeeManagement = () => {
       setAddError('Choose a programme first.');
       return;
     }
-    const address = addressInput.trim();
+    const parsed = addressFromInput(addressInput);
+    if (!parsed.ok) {
+      setAddError(parsed.reason);
+      return;
+    }
+    const address = parsed.address;
     if (!PAYEE_ADDRESS.test(address)) {
       setAddError('Enter a valid Stellar address.');
       return;
@@ -296,7 +307,8 @@ export const PayeeManagement = () => {
     }
   };
 
-  const canSubmit = Boolean(programme) && isCreator && PAYEE_ADDRESS.test(addressInput.trim());
+  const parsedAdd = addressFromInput(addressInput);
+  const canSubmit = Boolean(programme) && isCreator && parsedAdd.ok && PAYEE_ADDRESS.test(parsedAdd.address);
 
   // --- Bulk verify / remove (issue #340) ---------------------------------
   const [bulkMode, setBulkMode] = useState<BulkMode>('verify');
