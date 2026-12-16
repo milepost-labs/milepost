@@ -13,6 +13,7 @@ import { Empty, ErrorPanel, ErrorState, PendingState } from '../components/state
 import { TxSheet } from '../components/state/TxSheet';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { truncateAddress } from '../lib/format';
+import { downloadFile, payeesToCsv } from '../lib/csv';
 import { FIXTURE_PROGRAMMES } from '../fixtures/programmes';
 import { FIXTURE_PAYEES, type PayeeFixture } from '../fixtures/payeeFixtures';
 import { samplesEnabled } from '../lib/samples';
@@ -196,6 +197,18 @@ export const PayeeManagement = () => {
       cancelled = true;
     };
   }, [programme, addressesToCheck]);
+
+  const handleExportCsv = () => {
+    if (!programmeId) return;
+    const labelOf = (address: string) =>
+      payeeNameByAddress.get(address) ?? candidates.find((c) => c.address.trim() === address)?.label ?? '';
+    const rows = addressesToCheck.map((address) => ({
+      address,
+      label: labelOf(address),
+      status: statusByAddress[address] ?? 'checking',
+    }));
+    downloadFile(payeesToCsv(rows), `payees-${programmeId}.csv`, 'text/csv;charset=utf-8');
+  };
 
   const remember = (payee: PayeeFixture) => {
     if (!programmeId) return;
@@ -481,6 +494,11 @@ export const PayeeManagement = () => {
               <h2 id="payee-list">
                 {isSample ? 'Verified payees' : 'Payees changed in this tab'} {isSample && <SampleTag />}
               </h2>
+              {addressesToCheck.length > 0 && (
+                <Button size="sm" variant="secondary" onClick={handleExportCsv}>
+                  Export CSV
+                </Button>
+              )}
               {isSample ? (
                 candidates.length === 0 ? (
                   <p className="payee-mgmt__fine">

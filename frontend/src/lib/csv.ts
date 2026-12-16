@@ -178,6 +178,22 @@ export function contributionsToCsv(cards: readonly ContributionCard[]): string {
   return [header, ...rows].join('\n');
 }
 
+export interface PayeeCsvRow {
+  address: string;
+  label: string;
+  status: string;
+}
+
+/**
+ * The payee list as CSV: address, label, status. The address is the first
+ * column, so the file pastes straight back into the bulk form, which reads the
+ * first field of each line and skips the header.
+ */
+export function payeesToCsv(rows: readonly PayeeCsvRow[]): string {
+  const header = csvRow(['address', 'label', 'status']);
+  return [header, ...rows.map((r) => csvRow([r.address, r.label, r.status]))].join('\n');
+}
+
 /** Stroop string to decimal units string (7 decimal places, no trailing zeros). */
 function stroopsToUnits(stroops: string): string {
   const value = BigInt(stroops);
