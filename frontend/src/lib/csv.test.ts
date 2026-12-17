@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { escapeCsvField, csvRow, awardsToCsv, contributionsToCsv, downloadFile, numericCell } from './csv';
+import { escapeCsvField, csvRow, awardsToCsv, contributionsToCsv, downloadFile, numericCell, payeesToCsv } from './csv';
+import { parseBulkAddresses } from '../pages/payeeBulk';
 import type { ContributionCard } from './funding';
 import { FIXTURE_AWARDS } from '../fixtures/programmeFixtures';
 
@@ -265,5 +266,26 @@ describe('contributionsToCsv', () => {
   it('neutralises a programme name written as a formula', () => {
     const csv = contributionsToCsv([makeCard({ name: '=HYPERLINK("x")' })]);
     expect(csv.split('\n')[1]).toBe('CPROG123,"\'=HYPERLINK(""x"")",USDC,2000,50,125.5,Settled');
+  });
+});
+
+describe('payeesToCsv', () => {
+  const a = 'G' + 'A'.repeat(55);
+  const b = 'G' + 'B'.repeat(55);
+
+  it('writes address, label and status with formulas neutralised', () => {
+    const csv = payeesToCsv([{ address: a, label: '=HYPERLINK("x")', status: 'verified' }]);
+    const [header, row] = csv.split('\n');
+    expect(header).toBe('address,label,status');
+    expect(row.startsWith(`${a},`)).toBe(true);
+    expect(row).toContain(`"'=HYPERLINK(""x"")"`);
+  });
+
+  it('round-trips through the bulk import', () => {
+    const csv = payeesToCsv([
+      { address: a, label: 'Clinic, north', status: 'verified' },
+      { address: b, label: 'Supplier', status: 'unverified' },
+    ]);
+    expect(parseBulkAddresses(csv)).toEqual([a, b]);
   });
 });
