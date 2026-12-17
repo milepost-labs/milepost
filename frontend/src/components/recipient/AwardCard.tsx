@@ -23,7 +23,8 @@ import { searchAttestations } from '../../lib/attestationSearch';
 import { filterReleaseAttestations, type EligibleAttestation } from '../../lib/releaseAttestations';
 import { sampleSendable, SAMPLE_TX_DELAY_MS } from '../../lib/fundingTx';
 import { absoluteLink, REQUEST_NOTE_MAX, requestPath, type ReleaseReply } from '../../lib/verifyLinks';
-import { Button, CopyButton, DisabledReason, Field, Modal, ModePill, Notice, SampleTag, TextArea, TxExplorerLink } from '../ui';
+import { AddToCalendar, Button, CopyButton, DisabledReason, Field, Modal, ModePill, Notice, SampleTag, TextArea, TxExplorerLink } from '../ui';
+import { releaseDeadlineItems } from '../../lib/awardCalendar';
 import { TxDone, TxFailed, TxPending } from '../state/TxStatus';
 import { AllocatedSpending } from './AllocatedSpending';
 import { ReleaseBatchSheet } from './ReleaseBatchSheet';
@@ -606,6 +607,18 @@ export function AwardCard({ award: initialAward, reply = null, sampleDelayMs = S
   const { tranches, tranchesReleased } = liveAward;
   const trancheBase = tranches > 0 ? granted / BigInt(tranches) : 0n;
   const allReleased = tranchesReleased >= tranches;
+  const { programmeAt } = useSoroban();
+  const [cardNowMs] = useState(() => Date.now());
+  const deadlineRead = useContractResult(
+    () => programmeAt(initialAward.programmeId).get_config(),
+    [initialAward.programmeId],
+    { enabled: isReal && !allReleased },
+  );
+  const calendarItems = releaseDeadlineItems(
+    initialAward.programmeId,
+    deadlineRead.data?.release_deadline,
+    tranches - tranchesReleased,
+  );
 
   const signs = useMemo(
     () =>
@@ -675,6 +688,14 @@ export function AwardCard({ award: initialAward, reply = null, sampleDelayMs = S
             >
               View this award&apos;s detail →
             </Link>
+          )}
+          {isReal && calendarItems.length > 0 && (
+            <AddToCalendar
+              programmeName={liveAward.programmeName}
+              programmeUrl={`${window.location.origin}/programme/${encodeURIComponent(initialAward.programmeId)}`}
+              deadlines={calendarItems}
+              nowMs={cardNowMs}
+            />
           )}
         </div>
         <div className="award-card__amount">
