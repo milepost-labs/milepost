@@ -3,7 +3,11 @@ import { Link } from 'react-router-dom';
 import { NETWORK } from '../config/network';
 import { ChunkLoadError } from '../lib/lazyWithRetry';
 
-type Props = { children: React.ReactNode };
+type Props = {
+  children: React.ReactNode;
+  /** A caught error is cleared when this changes, e.g. on navigation. */
+  resetKey?: string;
+};
 type State = { hasError: boolean; error: Error | null };
 
 export class ErrorBoundary extends React.Component<Props, State> {
@@ -15,6 +19,14 @@ export class ErrorBoundary extends React.Component<Props, State> {
 
   componentDidCatch(error: Error, info: React.ErrorInfo) {
     console.error('ErrorBoundary caught', error, info);
+  }
+
+  componentDidUpdate(previousProps: Props, previousState: State) {
+    // Only once the error is already on screen, so a page that throws as soon
+    // as it is opened is not rendered twice.
+    if (previousState.hasError && previousProps.resetKey !== this.props.resetKey) {
+      this.handleReset();
+    }
   }
 
   handleReset = () => {
