@@ -6,17 +6,16 @@
  * No funded keys needed — read-only against testnet.
  */
 
-import { Client as RecordClient, networks } from "@milepost/record";
-
-const { contractId, networkPassphrase } = networks.testnet;
+import { Client as RecordClient } from "@milepost/record";
+import { network } from "./network.js";
 
 async function main() {
   const subject = process.argv[2] || "GABC...";
 
   const client = new RecordClient({
-    contractId,
-    networkPassphrase,
-    rpcUrl: "https://soroban-testnet.stellar.org",
+    contractId: network.contracts.record,
+    networkPassphrase: network.passphrase,
+    rpcUrl: network.rpcUrl,
   });
 
   try {

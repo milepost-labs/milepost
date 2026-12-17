@@ -8,13 +8,14 @@ import { useKeyedRead } from '../../hooks/useKeyedRead';
 import { useContractResult } from '../../hooks/useContractRead';
 import { useProgrammeMetadata } from '../../hooks/useProgrammeMetadata';
 import { useTransaction } from '../../hooks/useTransaction';
-import { explainCode } from '../../lib/errors';
+import { explain, explainCode } from '../../lib/errors';
 import { looksLikeAddress, truncateAddress } from '../../lib/format';
 import { formatIn } from '../../lib/funding';
 import { sampleSendable, SAMPLE_TX_DELAY_MS } from '../../lib/fundingTx';
 import { MODE_INFO, type ModeName } from '../../lib/modes';
 import { Badge, Button, DisabledReason, Field, Modal, ModePill, Notice, SampleTag } from '../ui';
 import { TxDone, TxFailed, TxPending } from '../state/TxStatus';
+import { ErrorPanel } from '../state/AsyncStates';
 import { restoreFromAssembled } from '../../lib/restore';
 
 const MODES = Object.keys(MODE_INFO) as ModeName[];
@@ -35,6 +36,7 @@ export interface FinalizeTarget {
   asset: string | null;
   /** Budget left before this award. */
   left: bigint;
+  minimum?: bigint;
   /** A sample programme: nothing is sent. */
   sample: boolean;
   /** The programme's spend-policy contract (`config.policy`), when known. */
@@ -45,6 +47,7 @@ interface FinalizeSheetProps {
   target: FinalizeTarget;
   onClose: () => void;
   onFinalized: (award: { granted: bigint; mode: ModeName; payee: string }) => void;
+  onNextApplicant?: (current: FinalizeTarget) => Promise<FinalizeTarget | { reason: string }>;
   sampleDelayMs?: number;
 }
 
@@ -61,13 +64,22 @@ interface FinalizeSheetProps {
  *   policy is a warning here, not a block.
  * - Open must name the recipient themselves (`OpenPayeeNotRecipient`).
  */
-export function FinalizeSheet({ target, onClose, onFinalized, sampleDelayMs = SAMPLE_TX_DELAY_MS }: FinalizeSheetProps) {
+export function FinalizeSheet({
+  target,
+  onClose,
+  onFinalized,
+  onNextApplicant,
+  sampleDelayMs = SAMPLE_TX_DELAY_MS,
+}: FinalizeSheetProps) {
   const { programmeAt, policy } = useSoroban();
   const announce = useAnnouncer();
   const groupId = useId();
   const [mode, setMode] = useState<ModeName>('Allocated');
   const [directPayee, setDirectPayee] = useState('');
   const [wallet, setWallet] = useState('');
+  const [nextLoading, setNextLoading] = useState(false);
+  const [nextReason, setNextReason] = useState<string | null>(null);
+  const [nextError, setNextError] = useState<ReturnType<typeof explain> | null>(null);
   const programme = programmeAt(target.programmeId);
 
   const directKey = mode === 'Direct' && looksLikeAddress(directPayee.trim()) && !target.sample ? directPayee.trim() : null;
@@ -106,6 +118,10 @@ export function FinalizeSheet({ target, onClose, onFinalized, sampleDelayMs = SA
     mode === 'Direct' ? directPayee.trim() : mode === 'Restricted' ? wallet.trim() : target.applicant;
 
   const reason = (() => {
+    if (target.award > target.left) return `Only ${formatIn(target.left > 0n ? target.left : 0n, target.asset)} left.`;
+    if ((target.minimum ?? 0n) > 0n && target.award < (target.minimum ?? 0n)) {
+      return `Below the ${formatIn(target.minimum ?? 0n, target.asset)} minimum.`;
+    }
     if (mode === 'Direct') {
       if (!looksLikeAddress(directPayee.trim())) return 'Enter the verified payee’s address.';
       if (target.sample) return null;
@@ -162,6 +178,24 @@ export function FinalizeSheet({ target, onClose, onFinalized, sampleDelayMs = SA
     onClose();
   };
 
+  const next = async () => {
+    if (!onNextApplicant) {
+      setNextReason('No later unfinalized applicant is available.');
+      return;
+    }
+    setNextLoading(true);
+    setNextReason(null);
+    setNextError(null);
+    try {
+      const result = await onNextApplicant(target);
+      if ('reason' in result) setNextReason(result.reason);
+    } catch (error) {
+      setNextError(explain(error, 'program'));
+    } finally {
+      setNextLoading(false);
+    }
+  };
+
   const done = tx.phase === 'success' ? tx.result : null;
   const failure = tx.error && !tx.busy ? (tx.error.code === 14 ? explainCode('program', 14) : tx.error) : null;
 
@@ -191,7 +225,14 @@ export function FinalizeSheet({ target, onClose, onFinalized, sampleDelayMs = SA
                 ]
               : []),
           ]}
-          actions={<Button onClick={close}>Done</Button>}
+          actions={
+            <>
+              <Button variant="secondary" loading={nextLoading} onClick={() => void next()}>
+                Next applicant
+              </Button>
+              <Button onClick={close}>Done</Button>
+            </>
+          }
         >
           <p>
             The award is fixed. Each tranche now waits for a verifier.
@@ -202,6 +243,8 @@ export function FinalizeSheet({ target, onClose, onFinalized, sampleDelayMs = SA
               </>
             )}
           </p>
+          {nextReason && <p role="status">{nextReason}</p>}
+          {nextError && <ErrorPanel explained={nextError} live={false} />}
         </TxDone>
       ) : failure ? (
         <TxFailed

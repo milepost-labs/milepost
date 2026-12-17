@@ -105,6 +105,7 @@ function makeProgramme(id: string) {
       }),
     ),
     get_application: vi.fn(() => ok(makeApplication())),
+    get_vote: vi.fn(() => Promise.resolve({ result: null as bigint | null })),
     review: vi.fn(() => sendable(undefined)),
   };
 }
@@ -349,9 +350,11 @@ describe('VerifierDashboard — reviewer voting', () => {
     return row;
   }
 
-  function vote(row: HTMLElement, amount: string) {
-    fireEvent.change(within(row).getByLabelText(/Amount to approve/), { target: { value: amount } });
+  async function vote(row: HTMLElement, amount: string) {
     fireEvent.click(within(row).getByRole('button', { name: 'Vote' }));
+    await screen.findByRole('dialog', { name: 'Cast your vote' });
+    fireEvent.change(screen.getByLabelText(/Amount to approve/), { target: { value: amount } });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit vote' }));
   }
 
   it('submits a vote with the reviewer’s amount', async () => {
@@ -360,7 +363,7 @@ describe('VerifierDashboard — reviewer voting', () => {
     await screen.findByText('Reviewer wallet');
     await waitFor(() => expect((within(row).getByRole('button', { name: 'Vote' }) as HTMLButtonElement).disabled).toBe(false));
 
-    vote(row, '250');
+    await vote(row, '250');
 
     await waitFor(() =>
       expect(client(DEMO_PROGRAMME_ID).review).toHaveBeenCalledWith({
@@ -373,13 +376,38 @@ describe('VerifierDashboard — reviewer voting', () => {
     expect(mocks.announce).toHaveBeenCalledWith('Review vote submitted for GAH3D4…KXCA.');
   });
 
+  it('shows the reviewer’s existing vote and opens a prefilled change-vote sheet', async () => {
+    client(DEMO_PROGRAMME_ID).get_vote.mockReturnValue(Promise.resolve({ result: 2_500_000_000n }));
+    renderPage();
+    const row = await voteRow();
+
+    expect(await within(row).findByText('Your vote: 250 XLM')).toBeTruthy();
+    fireEvent.click(within(row).getByRole('button', { name: 'Change vote' }));
+    const sheet = await screen.findByRole('dialog', { name: 'Change your vote' });
+    expect((within(sheet).getByLabelText(/Amount to approve/) as HTMLInputElement).value).toBe('250');
+    expect(within(sheet).getByText(/replaces your current vote of/)).toBeTruthy();
+    expect(within(sheet).getByText('250 XLM')).toBeTruthy();
+
+    fireEvent.change(within(sheet).getByLabelText(/Amount to approve/), { target: { value: '300' } });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Change vote' }));
+
+    await waitFor(() =>
+      expect(client(DEMO_PROGRAMME_ID).review).toHaveBeenCalledWith({
+        reviewer: ADDRESS,
+        applicant: APPLICANT,
+        approved: 3_000_000_000n,
+      }),
+    );
+    expect(await within(sheet).findByText('This new vote replaces your previous vote until the award is finalized.')).toBeTruthy();
+  }, 10_000);
+
   it('refuses an amount over the request inline, without signing anything', async () => {
     renderPage();
     const row = await voteRow();
     await waitFor(() => expect((within(row).getByRole('button', { name: 'Vote' }) as HTMLButtonElement).disabled).toBe(false));
-    vote(row, '600');
+    await vote(row, '600');
 
-    expect(await within(row).findByText('The approved amount cannot exceed what the applicant requested.')).toBeTruthy();
+    expect(await screen.findByText('The approved amount cannot exceed what the applicant requested.')).toBeTruthy();
     expect(client(DEMO_PROGRAMME_ID).review).not.toHaveBeenCalled();
   });
 
@@ -398,7 +426,7 @@ describe('VerifierDashboard — reviewer voting', () => {
     renderPage();
     const row = await voteRow();
     await waitFor(() => expect((within(row).getByRole('button', { name: 'Vote' }) as HTMLButtonElement).disabled).toBe(false));
-    vote(row, '250');
+    await vote(row, '250');
 
     expect(await screen.findByText('The window for this action is not open.')).toBeTruthy();
     expect(screen.getByText('Nothing was transferred · program error 2')).toBeTruthy();
@@ -408,13 +436,15 @@ describe('VerifierDashboard — reviewer voting', () => {
 
   it('does not allow voting once the application is finalized', async () => {
     client(DEMO_PROGRAMME_ID).get_application.mockImplementation(() => ok(makeApplication({ finalized: true })));
+    client(DEMO_PROGRAMME_ID).get_vote.mockReturnValue(Promise.resolve({ result: 2_500_000_000n }));
     renderPage();
     const rows = await screen.findByRole('list', { name: 'Applicants' });
     const row = (await within(rows).findByText('Sunrise cooperative')).closest('li')!;
 
     expect(await within(row).findByText('Finalized')).toBeTruthy();
-    expect((within(row).getByRole('button', { name: 'Vote' }) as HTMLButtonElement).disabled).toBe(true);
-    expect((within(row).getByLabelText(/Amount to approve/) as HTMLInputElement).disabled).toBe(true);
+    expect(await within(row).findByText('Your vote: 250 XLM')).toBeTruthy();
+    expect(within(row).queryByRole('button', { name: 'Change vote' })).toBeNull();
+    expect(within(row).getByText('This award is finalized; votes can no longer be changed.')).toBeTruthy();
   });
 
   it('refuses a malformed applicant and adds a valid one', async () => {
@@ -456,7 +486,7 @@ describe('VerifierDashboard — reviewer voting', () => {
     const row = (await within(rows).findByText('Added by you')).closest('li')!;
     await within(row).findByText(/Asked for 500 XLM/);
     await waitFor(() => expect((within(row).getByRole('button', { name: 'Vote' }) as HTMLButtonElement).disabled).toBe(false));
-    vote(row, '10');
+    await vote(row, '10');
 
     await waitFor(() =>
       expect(client(OTHER_PROGRAMME).review).toHaveBeenCalledWith({
@@ -548,9 +578,10 @@ describe('VerifierDashboard — sheets, accessible in every step (#696)', () => 
     await screen.findByText('Reviewer wallet');
     const opener = within(row).getByRole('button', { name: 'Vote' }) as HTMLButtonElement;
     await waitFor(() => expect(opener.disabled).toBe(false));
-    fireEvent.change(within(row).getByLabelText(/Amount to approve/), { target: { value: '250' } });
     focusAndClick(opener, fireEvent.click);
     await screen.findByRole('dialog', { name: 'Cast your vote' });
+    fireEvent.change(screen.getByLabelText(/Amount to approve/), { target: { value: '250' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit vote' }));
     return opener;
   }
 

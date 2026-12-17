@@ -126,6 +126,7 @@ describe('FinalizeSheet', () => {
     award: 12_000_000_000n,
     asset: 'XLM',
     left: 50_000_000_000n,
+    minimum: 0n,
     sample: false,
     policy: null,
   };
