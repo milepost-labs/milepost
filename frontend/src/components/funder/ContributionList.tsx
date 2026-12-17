@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAnnouncer } from '../../context/useAnnouncer';
 import { useSoroban } from '../../context/useSoroban';
@@ -65,7 +65,7 @@ function RefundSheet({
     },
   });
 
-  const prepareRefund = () => {
+  const prepareRefund = useCallback(() => {
     if (!address) return;
     void tx.prepare(async () => {
       if (card.sample) {
@@ -87,13 +87,12 @@ function RefundSheet({
         },
       };
     });
-  };
+  }, [address, card.programmeId, card.sample, programmeAt, refundable, sampleDelayMs, tx.prepare]);
 
   // Simulate as soon as the sheet opens so the fee is ready before signing.
   useEffect(() => {
     if (open && tx.phase === 'idle' && !tx.result) prepareRefund();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, tx.phase, tx.result, prepareRefund]);
 
   useEffect(() => {
     if (tx.phase === 'error' && tx.error) announce(`Refund didn't go through. ${tx.error.message}`, 'alert');

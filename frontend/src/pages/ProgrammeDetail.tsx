@@ -312,7 +312,6 @@ const ProgrammeDetailBody = ({ programmeId, programme, isDefault, isRegistered }
     };
     // Deadlines are anchored to the page's clock; recomputing per tick keeps
     // the phase bar honest as time passes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isSample, sampleChain, sampleEntry, nowMs]);
 
   const sampleFigures: ProgrammeFigures | null = useMemo(() => {
@@ -371,7 +370,7 @@ const ProgrammeDetailBody = ({ programmeId, programme, isDefault, isRegistered }
     refunded.error ||
     swept.error
   );
-  const refetchMoney = () => {
+  const refetchMoney = useCallback(() => {
     if (isSample) return;
     budget.refetch();
     fee.refetch();
@@ -381,7 +380,17 @@ const ProgrammeDetailBody = ({ programmeId, programme, isDefault, isRegistered }
     refunded.refetch();
     swept.refetch();
     contractBalance.refetch();
-  };
+  }, [
+    isSample,
+    budget.refetch,
+    fee.refetch,
+    contributed.refetch,
+    granted.refetch,
+    released.refetch,
+    refunded.refetch,
+    swept.refetch,
+    contractBalance.refetch,
+  ]);
 
   // Track when both core reads last settled together. Using state rather than
   // a ref so it drives a re-render when the chip's age label needs updating,
@@ -398,10 +407,9 @@ const ProgrammeDetailBody = ({ programmeId, programme, isDefault, isRegistered }
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setLastReadAt(Date.now());
     }
-    // We deliberately depend only on coreFetching so this fires when a fetch
-    // completes, not on every render. coreReady is stable once true.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [coreFetching, isSample]);
+    // coreReady is included so a read that settles after coreFetching has
+    // already gone false (data arriving on a later tick) still stamps the time.
+  }, [coreFetching, coreReady, isSample]);
 
   // Bumped after a creator write so the paused banner re-reads with the rest.
   const [chainVersion, setChainVersion] = useState(0);
@@ -416,8 +424,7 @@ const ProgrammeDetailBody = ({ programmeId, programme, isDefault, isRegistered }
     config.refetch();
     refetchMoney();
     setChainVersion((version) => version + 1);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase.refetch, config.refetch, isSample]);
+  }, [phase.refetch, config.refetch, isSample, refetchMoney]);
 
   const phaseName = phaseTag ?? "Loading";
   const activeDeadline = configData ? nextDeadline(configData, nowMs) : null;
