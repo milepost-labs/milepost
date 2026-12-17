@@ -23,9 +23,7 @@ event with no heading here, or a heading names an event no contract publishes.
 ### `ConfigChanged`
 - **Emitted by:** `set_treasury()`, `set_fee_bps()`
 - **Topics:** `["config"]`
-- **Fields:**
-  - `treasury: Address`
-  - `fee_bps: u32`
+- **Data:** `config: Config` (`admin`, `treasury`, `fee_bps`, `programme_wasm`, `attest`, `record`, `policy`)
 
 ---
 
@@ -194,26 +192,18 @@ event with no heading here, or a heading names an event no contract publishes.
 
 ### `SchemaRegistered`
 - **Emitted by:** `register_schema()`
-- **Topics:** `["schema"]`
-- **Fields:**
-  - `name: Symbol`
-  - `fields: Vec<Symbol>`
+- **Topics:** `["schema", uid: BytesN<32>]`
+- **Data:** `schema: Schema`
 
 ### `Attested`
 - **Emitted by:** `attest()`
-- **Topics:** `["attest"]`
-- **Fields:**
-  - `schema_name: Symbol`
-  - `subject: Address`
-  - `attestation_id: u64`
-  - `attester: Address`
+- **Topics:** `["attest", subject: Address, uid: BytesN<32>]`
+- **Data:** `attestation: Attestation`
 
 ### `Revoked`
 - **Emitted by:** `revoke()`
-- **Topics:** `["revoke"]`
-- **Fields:**
-  - `schema_name: Symbol`
-  - `attestation_id: u64`
+- **Topics:** `["revoke", uid: BytesN<32>]`
+- **Data:** `revoked_at: u64`
 
 ---
 
@@ -229,17 +219,14 @@ event with no heading here, or a heading names an event no contract publishes.
   - `value: i128`
 
 ### `WriterChanged`
-- **Emitted by:** writer management
-- **Topics:** `["writer"]`
-- **Fields:**
-  - `writer: Address`
-  - `granted: bool`
+- **Emitted by:** `authorize()`, `revoke()`
+- **Topics:** `["writer", writer: Address]`
+- **Data:** `authorized: bool`
 
 ### `AdminChanged`
-- **Emitted by:** admin management
-- **Topics:** `["admin"]`
-- **Fields:**
-  - `admin: Address`
+- **Emitted by:** `__constructor()`, `set_admin()`
+- **Topics:** `["admin", admin: Address]`
+- **Data:** `()`
 
 ---
 
