@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { Buffer } from 'buffer';
 import { ProgrammeDetail } from './ProgrammeDetail';
@@ -36,6 +36,31 @@ vi.mock('../context/useWallet', () => ({
 }));
 
 vi.mock('../context/useAnnouncer', () => ({ useAnnouncer: () => mocks.announce }));
+
+const hashChecks = vi.hoisted(() => [] as Promise<unknown>[]);
+
+vi.mock('../lib/metadata', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/metadata')>();
+  const tracked = <T,>(check: Promise<T>) => {
+    hashChecks.push(check);
+    return check;
+  };
+  return {
+    ...actual,
+    resolveMetadata: (...args: Parameters<typeof actual.resolveMetadata>) => tracked(actual.resolveMetadata(...args)),
+    checkDocumentText: (...args: Parameters<typeof actual.checkDocumentText>) =>
+      tracked(actual.checkDocumentText(...args)),
+  };
+});
+
+// The hash check runs on crypto.subtle, which is slow on a loaded machine.
+// Await that work itself instead of racing it against findByText.
+async function hashChecked() {
+  await vi.waitFor(() => expect(hashChecks.length).toBeGreaterThan(0));
+  await act(async () => {
+    await Promise.all(hashChecks.splice(0));
+  });
+}
 
 function unwrap<T>(value: T) {
   return Promise.resolve({ result: { unwrap: () => value } });
@@ -152,6 +177,7 @@ const moneyReady = () => screen.findByText('Budget 7,920.00 XLM');
 beforeEach(() => {
   // The paused flag is cached per programme for a few seconds; start each test fresh.
   forgetPaused();
+  hashChecks.length = 0;
   // The description store answers "none here" unless a test says otherwise.
   vi.stubGlobal('fetch', async () => new Response('{}', { status: 404 }));
   programme = makeProgramme();
@@ -528,6 +554,7 @@ describe('ProgrammeDetail — the description', () => {
     const hash = await commitTo(doc);
     const fetchMock = stubFetch(canonicalize(doc));
     renderProgramme(`/programme/${REAL_ID}`);
+    await hashChecked();
 
     expect(await screen.findByText(doc.description)).toBeTruthy();
     expect(screen.getByText(/Written by the creator, checked against the hash on the chain/)).toBeTruthy();
@@ -545,6 +572,7 @@ describe('ProgrammeDetail — the description', () => {
     await commitTo(doc);
     stubFetch(canonicalize({ ...doc, description: 'Someone else’s words.' }));
     renderProgramme(`/programme/${REAL_ID}`);
+    await hashChecked();
 
     expect(await screen.findByText(/Refused: the document doesn’t match/)).toBeTruthy();
     expect(screen.queryByText('Someone else’s words.')).toBeNull();
@@ -560,6 +588,7 @@ describe('ProgrammeDetail — the description', () => {
       'https://example.org/down.json': () => new Response('', { status: 500 }),
     });
     renderProgramme(`/programme/${REAL_ID}`);
+    await hashChecked();
 
     expect(await screen.findByText(/has no document for this hash/)).toBeTruthy();
     const field = screen.getByLabelText('Document address');
@@ -569,10 +598,12 @@ describe('ProgrammeDetail — the description', () => {
     };
 
     go('https://example.org/grants.json');
+    await hashChecked();
     expect(await screen.findByText(/This document hashes to the programme’s commitment/)).toBeTruthy();
     expect(screen.getByText('amina@example.org')).toBeTruthy();
 
     go('https://example.org/changed.json');
+    await hashChecked();
     expect(await screen.findByText(/Refused: the document doesn’t match/)).toBeTruthy();
 
     go('https://example.org/broken.json');

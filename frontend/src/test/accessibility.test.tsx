@@ -5,6 +5,9 @@ import axe from 'axe-core';
 import type * as Axe from 'axe-core';
 import App from '../App';
 import { APP_ROUTES } from '../routes';
+// The first route chunk opened in this file is transformed on demand, which can
+// outlast the h1 wait on a loaded machine. Load it with the file instead.
+import '../pages/ProgrammeDirectory';
 
 /**
  * Issue #479 — automated accessibility checks on every route.
