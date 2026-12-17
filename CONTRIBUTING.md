@@ -322,6 +322,31 @@ The threshold and the exact command CI runs are in
 
 ### Mutation testing
 
+CI runs [`.github/workflows/mutants.yml`](.github/workflows/mutants.yml) on
+every pull request to `dev` (mutating changed lines only) and on a weekly
+sharded schedule across all load-bearing contract crates. Configuration lives
+in [`.cargo/mutants.toml`](.cargo/mutants.toml), which runs each mutated
+package's own deterministic test suite (skipping randomized property tests so
+verdicts stay deterministic and fast).
+
+To run mutation testing locally:
+
+```bash
+cargo install --locked cargo-mutants     # once, or use a prebuilt binary
+
+# Verify .cargo/mutants.toml exclusion counts
+./scripts/mutants.sh --check-excludes
+
+# Mutate a single contract crate (e.g. registry)
+./scripts/mutants.sh --jobs 2 -p milepost-registry
+
+# Mutate only lines changed relative to dev
+git diff dev...HEAD > /tmp/pr.diff
+./scripts/mutants.sh --jobs 2 --in-diff /tmp/pr.diff
+```
+
+### Mutation testing
+
 The load-bearing contracts (programme, registry, attest, record, policy-spend)
 are mutation-tested with [cargo-mutants](https://mutants.rs): each run makes
 small deliberate changes to a contract and checks that a test fails on every

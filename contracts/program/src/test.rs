@@ -5461,6 +5461,74 @@ fn finalize_worst_case_stays_within_network_limits() {
     assert_eq!(award.mode, Mode::Direct);
     assert!(award.granted > 0);
 }
+
+/// Worst case for `refund_partial` (#832): a donor who contributed 20 times
+/// claiming another partial refund after three earlier partial refunds, on a
+/// funded programme with an active partially-released award so every balance
+/// and accounting key (`Donor`, `Refunded`, `TotalContributed`, `TotalGranted`,
+/// `TotalReleased`, `TotalRefunded`, token balances) is live and updated.
+///
+/// Run with `--nocapture` to see the measured figures.
+#[test]
+fn refund_partial_worst_case_stays_within_network_limits() {
+    let f = setup(2, 3);
+    let donor = funded_donor(&f, 200_000);
+    for _ in 0..20 {
+        f.client.contribute(&donor, &5_000);
+    }
+    let recipient = Address::generate(&f.env);
+    f.client.apply(&recipient, &10_000, &hash(&f.env, 1));
+    to_review(&f);
+    for i in 0..2 {
+        f.client
+            .review(&f.reviewers.get(i).unwrap(), &recipient, &9_000);
+    }
+    f.client.finalize(&recipient, &recipient, &Mode::Open);
+    f.client
+        .release(&recipient, &proof(&f, &recipient, 1), &f.verifier);
+
+    // Move past release deadline so refunds open, and make earlier partial claims.
+    f.env.ledger().set_timestamp(RELEASE_DEADLINE + 1);
+    assert_eq!(f.client.refund_partial(&donor, &5_000), 5_000);
+    assert_eq!(f.client.refund_partial(&donor, &5_000), 5_000);
+    assert_eq!(f.client.refund_partial(&donor, &5_000), 5_000);
+
+    f.env.cost_estimate().disable_resource_limits();
+    f.env.cost_estimate().budget().reset_unlimited();
+    let refunded = f.client.refund_partial(&donor, &10_000);
+    milepost_test_utils::assert_within_network_limits!(
+        "refund_partial (20 contributions, after 3 prior partial claims)",
+        f.env
+    );
+    assert_eq!(refunded, 10_000);
+    assert_eq!(f.client.refunded_to(&donor), 25_000);
+}
+
+/// Worst case for `allow_payees` (#831): `MAX_PAYEE_BATCH` (50) brand-new
+/// distinct payee addresses written and TTL-bumped in a single call.
+///
+/// Run with `--nocapture` to see the measured figures.
+#[test]
+fn allow_payees_worst_case_stays_within_network_limits() {
+    let f = setup(2, 3);
+    let mut payees = Vec::new(&f.env);
+    for _ in 0..MAX_PAYEE_BATCH {
+        payees.push_back(Address::generate(&f.env));
+    }
+    assert_eq!(payees.len(), MAX_PAYEE_BATCH);
+
+    f.env.cost_estimate().disable_resource_limits();
+    f.env.cost_estimate().budget().reset_unlimited();
+    f.client.allow_payees(&payees);
+    milepost_test_utils::assert_within_network_limits!(
+        "allow_payees (MAX_PAYEE_BATCH = 50 new payees)",
+        f.env
+    );
+
+    for payee in payees.iter() {
+        assert!(f.client.is_payee(&payee));
+    }
+}
 // ---- TTL policy per write path ----
 
 fn persistent_ttl(f: &Fixture, key: &Key) -> u32 {
@@ -5770,4 +5838,5 @@ fn keepalive_bumps_instance_and_all_subject_entries_but_not_verifier() {
 // Property suites large enough to want a file of their own. Children of this
 // module, so they share its fixture rather than growing a second one.
 mod allocated_properties;
+mod application_properties;
 mod conservation_properties;
