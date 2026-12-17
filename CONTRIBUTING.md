@@ -179,6 +179,10 @@ sends in production, and checks these on every pull request:
   focus ring (`frontend/tests/browser/keyboard.spec.ts`). Vote and attest are not
   covered yet: in the fixture build they submit to the Soroban RPC, so they would
   reach the testnet from CI.
+- **Text spacing:** every page conforms to WCAG 1.4.12 by not clipping or
+  overlapping text when line height, letter spacing and word spacing are
+  increased (`frontend/tests/browser/text-spacing.spec.ts`). Content must remain
+  readable and usable for people who override text spacing with a stylesheet.
 
 Run it locally from `frontend/`:
 
@@ -310,6 +314,32 @@ that look like unrelated logic errors — and a stale artifact silently tests th
 wrong contract. See the [testing guide](docs/testing-guide.md) for the ordering
 rule, bindings regeneration, and the generated-file and fixture traps that have
 cost review rounds.
+
+### Property test partitioning
+
+The `contracts/program` crate includes property-based tests that take significantly
+longer than other tests. CI runs these in a separate step in parallel with the
+remaining test suite to reduce overall wall-clock time, using
+[cargo-nextest](https://nexte.st/) with partitions defined in [`nextest.toml`](nextest.toml).
+
+To run only the property tests locally:
+
+```bash
+cargo install cargo-nextest  # once
+cargo nextest run --group property-tests
+```
+
+To run the remaining tests (excluding property tests):
+
+```bash
+cargo nextest run --group unit-tests
+```
+
+To run all tests in one command (the original behaviour):
+
+```bash
+cargo nextest run
+```
 
 ### Coverage
 

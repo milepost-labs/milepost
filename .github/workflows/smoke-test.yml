@@ -91,6 +91,64 @@ jobs:
 
           echo "Smoke test passed: programme $PROGRAMME registered, total released: $TOTAL"
 
+      - name: Set up Node for examples
+        if: steps.review.outcome == 'success'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+
+      - name: Install and run example scripts
+        id: examples
+        if: steps.review.outcome == 'success'
+        run: |
+          set -euo pipefail
+          SEED=deployments/testnet.seed.json
+          DEPLOYMENT=deployments/testnet.json
+
+          read_json() {
+            python3 -c "import json,sys;v=json.load(open(sys.argv[1]));[v:=v[k] for k in sys.argv[2:]];print(v)" "$@"
+          }
+
+          PROGRAMME=$(read_json "$SEED" programme)
+          REGISTRY=$(read_json "$DEPLOYMENT" registry)
+          RECIPIENT=$(read_json "$SEED" recipient)
+
+          cd examples
+          npm install --omit=dev
+
+          echo "Running example scripts against testnet..."
+
+          # list-programme: query the programme from the registry
+          echo "Testing: list-programme.ts"
+          if ! npx tsx list-programme.ts "$REGISTRY" "$PROGRAMME" 2>&1 | grep -q "config"; then
+            echo "::error::list-programme.ts returned no output"
+            exit 1
+          fi
+
+          # read-award: check the award exists
+          echo "Testing: read-award.ts"
+          if ! npx tsx read-award.ts "$PROGRAMME" "$RECIPIENT" 2>&1 | grep -q "granted\|Mode"; then
+            echo "::error::read-award.ts returned no output"
+            exit 1
+          fi
+
+          # verify-attestation: verify an attestation
+          echo "Testing: verify-attestation.ts"
+          if ! npx tsx verify-attestation.ts 2>&1 | grep -q "true\|false"; then
+            echo "::error::verify-attestation.ts returned no output"
+            exit 1
+          fi
+
+          # read-standing: read standing record
+          echo "Testing: read-standing.ts"
+          if ! npx tsx read-standing.ts "$RECIPIENT" 2>&1 | grep -q "balance\|records"; then
+            echo "::error::read-standing.ts returned no output"
+            exit 1
+          fi
+
+          echo "All example scripts executed successfully"
+        continue-on-error: true
+
       - name: Report
         if: always()
         run: |
