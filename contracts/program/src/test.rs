@@ -5175,3 +5175,26 @@ fn keeping_an_entry_alive_publishes_the_subject() {
         &[KeptAlive { subject: recipient }.to_xdr(&f.env, &f.client.address)],
     );
 }
+
+#[test]
+fn contribute_overflow_is_refused() {
+    let f = setup(2, 3);
+    let donor1 = Address::generate(&f.env);
+    let donor2 = Address::generate(&f.env);
+
+    f.mint.mint(&donor1, &i128::MAX);
+    f.client.contribute(&donor1, &i128::MAX);
+    assert_eq!(f.client.contributed_by(&donor1), i128::MAX);
+
+    // Per-donor overflow
+    f.mint.mint(&donor1, &1);
+    let res_donor = f.client.try_contribute(&donor1, &1);
+    assert_eq!(res_donor, Err(Ok(Error::Overflow)));
+    assert_eq!(f.client.contributed_by(&donor1), i128::MAX);
+
+    // Programme total overflow via second donor
+    f.mint.mint(&donor2, &1);
+    let res_total = f.client.try_contribute(&donor2, &1);
+    assert_eq!(res_total, Err(Ok(Error::Overflow)));
+    assert_eq!(f.client.contributed_by(&donor2), 0);
+}
