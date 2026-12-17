@@ -44,6 +44,21 @@ test.describe('every page, with the real headers', () => {
   }
 });
 
+test('every route sends the Permissions-Policy and Cross-Origin-Opener-Policy headers', async ({
+  request,
+}) => {
+  for (const pagePath of PAGE_PATHS) {
+    const response = await request.get(pagePath);
+    expect(response.status(), `${pagePath} did not load`).toBe(200);
+    const headers = response.headers();
+    const policy = headers['permissions-policy'] ?? '';
+    for (const denied of ['camera=()', 'microphone=()', 'geolocation=()', 'payment=()']) {
+      expect(policy, `${pagePath}: Permissions-Policy does not deny ${denied}`).toContain(denied);
+    }
+    expect(headers['cross-origin-opener-policy'], `${pagePath}: missing COOP`).toBe('same-origin');
+  }
+});
+
 // Proves the check above can fail. A page that loads a host the CSP does not
 // allow must be reported, with the route named.
 test('a request the CSP blocks is reported against the route', async ({ page }) => {

@@ -66,6 +66,83 @@ const ADDRESS = /^[GC][A-Z2-7]{55}$/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const HEX_64 = /^[0-9a-f]{64}$/;
 const ZERO_HASH = '0'.repeat(64);
+const FORMAT_CHARACTER = /\p{Cf}/u;
+const LETTER = /\p{L}/u;
+const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+const STRKEY_TOKEN = /[GC][A-Z2-7]{55}/g;
+const JOINER_SCRIPTS = [
+  /\p{Script=Arabic}/u,
+  /\p{Script=Bengali}/u,
+  /\p{Script=Devanagari}/u,
+  /\p{Script=Gujarati}/u,
+  /\p{Script=Gurmukhi}/u,
+  /\p{Script=Kannada}/u,
+  /\p{Script=Malayalam}/u,
+  /\p{Script=Oriya}/u,
+  /\p{Script=Tamil}/u,
+  /\p{Script=Telugu}/u,
+  /\p{Script=Tibetan}/u,
+] as const;
+
+function hasUnsafeFormatCharacter(value: string): boolean {
+  const characters = Array.from(value);
+  return characters.some((character, index) => {
+    if (!FORMAT_CHARACTER.test(character)) return false;
+    if (character !== '\u200c' && character !== '\u200d') return true;
+
+    // ZWNJ and ZWJ can be orthographically meaningful between letters in
+    // Arabic and Indic scripts; allow them only within one such script.
+    const before = characters[index - 1];
+    const after = characters[index + 1];
+    if (!before || !after || !LETTER.test(before) || !LETTER.test(after)) return true;
+    return !JOINER_SCRIPTS.some((script) => script.test(before) && script.test(after));
+  });
+}
+
+function isValidStrKey(value: string): boolean {
+  if (!ADDRESS.test(value)) return false;
+
+  const bytes: number[] = [];
+  let buffer = 0;
+  let bits = 0;
+  for (const character of value) {
+    const digit = BASE32.indexOf(character);
+    if (digit < 0) return false;
+    buffer = (buffer << 5) | digit;
+    bits += 5;
+    if (bits >= 8) {
+      bits -= 8;
+      bytes.push((buffer >> bits) & 0xff);
+      buffer &= (1 << bits) - 1;
+    }
+  }
+  if (bytes.length !== 35 || bits !== 0) return false;
+
+  const version = value[0] === 'G' ? 6 << 3 : 2 << 3;
+  if (bytes[0] !== version) return false;
+  let checksum = 0;
+  for (const byte of bytes.slice(0, 33)) {
+    checksum ^= byte << 8;
+    for (let bit = 0; bit < 8; bit += 1) {
+      checksum = checksum & 0x8000 ? (checksum << 1) ^ 0x1021 : checksum << 1;
+      checksum &= 0xffff;
+    }
+  }
+  return bytes[33] === (checksum & 0xff) && bytes[34] === (checksum >> 8);
+}
+
+function containsValidStrKey(value: string): boolean {
+  return [...value.matchAll(STRKEY_TOKEN)].some(([candidate]) => isValidStrKey(candidate));
+}
+
+function containsUnsafeFormatCharacter(value: unknown): boolean {
+  if (typeof value === 'string') return hasUnsafeFormatCharacter(value);
+  if (Array.isArray(value)) return value.some(containsUnsafeFormatCharacter);
+  if (value !== null && typeof value === 'object') {
+    return Object.values(value).some(containsUnsafeFormatCharacter);
+  }
+  return false;
+}
 
 /**
  * Canonical JSON: object keys sorted (at every depth, inside arrays too) and
@@ -108,6 +185,7 @@ type Check = { ok: true; doc: ProgrammeMetadata } | { ok: false; error: string }
 function text(v: unknown, max: number, field: string, required: boolean): string | null | { error: string } {
   if (v === undefined || v === null || v === '') return required ? { error: `${field} is required.` } : null;
   if (typeof v !== 'string') return { error: `${field} must be text.` };
+  if (hasUnsafeFormatCharacter(v)) return { error: `${field} contains invisible or bidirectional formatting characters.` };
   if (v.trim() === '') return required ? { error: `${field} is required.` } : null;
   if (v.length > max) return { error: `${field} is longer than ${max} characters.` };
   return v;
@@ -193,6 +271,9 @@ export function validateMetadata(value: unknown): Check {
       if (e.role !== 'reviewer' && e.role !== 'verifier' && e.role !== 'payee') return { ok: false, error: 'A label’s role must be reviewer, verifier or payee.' };
       const label = text(e.label, LIMITS.label, 'label', true);
       if (label !== null && typeof label === 'object') return { ok: false, error: label.error };
+      if (typeof label === 'string' && containsValidStrKey(label)) {
+        return { ok: false, error: 'A label must not contain a Stellar address.' };
+      }
       const key = `${e.role}:${e.address}`;
       if (seen.has(key)) return { ok: false, error: 'An address is labelled twice for the same role.' };
       seen.add(key);
@@ -273,6 +354,9 @@ export async function checkDocumentText(raw: string, committedHash: string): Pro
   }
   const fetchedHash = await metadataHash(parsed);
   if (fetchedHash !== committedHash.toLowerCase()) return { status: 'mismatch', fetchedHash };
+  if (containsUnsafeFormatCharacter(parsed)) {
+    return { status: 'malformed', reason: 'The document contains invisible or bidirectional formatting characters.' };
+  }
   const v = parsed as Record<string, unknown> | null;
   // Unknown fields are ignored when reading; only the required ones must be there.
   for (const field of ['schema_version', 'name', 'description', 'vertical', 'contact']) {
