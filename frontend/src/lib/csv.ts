@@ -178,6 +178,35 @@ export function contributionsToCsv(cards: readonly ContributionCard[]): string {
   return [header, ...rows].join('\n');
 }
 
+export interface SignedAttestationCsvRow {
+  uid: string;
+  programme: string;
+  recipient: string;
+  tranche: number | null;
+  /** Milliseconds since the epoch, when this browser recorded it. */
+  signedAt: number | null;
+  status: string;
+}
+
+/**
+ * The verifier's signed attestations, one row per attestation. Callers pass
+ * real entries only; sample rows are never part of the list.
+ */
+export function signedAttestationsToCsv(rows: readonly SignedAttestationCsvRow[]): string {
+  const header = csvRow(['attestation id', 'programme', 'recipient', 'tranche', 'signed at', 'status']);
+  const body = rows.map((r) =>
+    csvRow([
+      r.uid,
+      r.programme,
+      r.recipient,
+      r.tranche === null ? '' : numericCell(r.tranche),
+      r.signedAt === null ? '' : new Date(r.signedAt).toISOString(),
+      r.status,
+    ]),
+  );
+  return [header, ...body].join('\n');
+}
+
 /** Stroop string to decimal units string (7 decimal places, no trailing zeros). */
 function stroopsToUnits(stroops: string): string {
   const value = BigInt(stroops);
