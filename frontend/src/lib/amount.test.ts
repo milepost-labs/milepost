@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
+  describeAmount,
+  fundFlows,
+  fundFlowRows,
+  validateAmount,
   formatAmount,
   formatExact,
   parseAmount,
@@ -130,5 +134,50 @@ describe('percentOf', () => {
 
   it('never divides by zero', () => {
     expect(percentOf(5n, 0n)).toBe(0);
+  });
+});
+
+describe('amount boundaries', () => {
+  it.each(['1.00000001', '.5', '1,00', '-1', '1e2', '  ', '1 2'])('rejects %j consistently', input => {
+    const result = tryParseAmount(input);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(() => parseAmount(input)).toThrow(result.error);
+  });
+
+  it('accepts correctly grouped thousands with surrounding whitespace', () => {
+    expect(parseAmount(' 1,000 ')).toBe(1000n * STROOPS_PER_UNIT);
+    expect(tryParseAmount(' 1,000 ')).toEqual({ ok: true, value: 1000n * STROOPS_PER_UNIT });
+  });
+
+  it.each([0n, 1n])('preserves every stroop near i128 max (offset %s)', offset => {
+    const value = (1n << 127n) - 1n - offset;
+    const input = '  17014118346046923173168730371588.410572' + (7n - offset) + ' ';
+    expect(parseAmount(input)).toBe(value);
+    expect(tryParseAmount(input)).toEqual({ ok: true, value });
+  });
+
+  it('allows the exact balance and rejects one extra stroop', () => {
+    const options = { balance: STROOPS_PER_UNIT, asset: 'USD' };
+    expect(validateAmount('1', options)).toEqual({ ok: true, value: STROOPS_PER_UNIT });
+    expect(validateAmount('1.0000001', options)).toEqual({ ok: false, error: 'More than your balance of 1.00 USD' });
+    expect(validateAmount('2', { ...options, overMessage: 'Too much' })).toEqual({ ok: false, error: 'Too much' });
+    expect(validateAmount('.1', options)).toEqual(tryParseAmount('.1'));
+  });
+
+  it('describes exact values without introducing an unknown unit', () => {
+    expect(describeAmount(1n)).toBe('0.0000001 XLM');
+    expect(describeAmount('10000000001', 'USDC')).toBe('1000.0000001 USDC');
+    expect(describeAmount(0, null)).toBe('0');
+    expect(percentOf(1n, 0n)).toBe(0);
+  });
+
+  it('accounts for all flows and keeps the held row even when empty', () => {
+    expect(fundFlowRows(fundFlows(10n, 4n, 3n, 2n))).toEqual([
+      { key: 'released', label: 'Released', amount: 4n },
+      { key: 'refunded', label: 'Refunded', amount: 3n },
+      { key: 'swept', label: 'Swept', amount: 2n },
+      { key: 'held', label: 'Still held', amount: 1n },
+    ]);
+    expect(fundFlowRows(fundFlows(10n, 10n, 0n, 0n)).map(row => row.amount)).toEqual([10n, 0n]);
   });
 });

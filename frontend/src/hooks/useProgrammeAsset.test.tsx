@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderHook, waitFor } from '@testing-library/react';
 import { SorobanContext, type SorobanState } from '../context/sorobanStore';
 import { FIXTURE_ASSET_CODE, FIXTURE_PROGRAMMES } from '../fixtures/programmes';
-import { resetProgrammeAssetCache, useProgrammeAsset } from './useProgrammeAsset';
+import { resetProgrammeAssetCache, useProgrammeAsset, useProgrammeAssets } from './useProgrammeAsset';
 
 const mocks = vi.hoisted(() => ({ fetchTokenName: vi.fn() }));
 
@@ -143,5 +143,34 @@ describe('useProgrammeAsset', () => {
     expect(bare.result.current).toBeNull();
 
     expect(mocks.fetchTokenName).not.toHaveBeenCalled();
+  });
+});
+
+describe('programme asset cache', () => {
+  it('forgets both programme configuration and token name after reset', async () => {
+    const first = renderHook(() => useProgrammeAsset('CPROGRAMMEB'), { wrapper });
+    await waitFor(() => expect(first.result.current).toBe('USDC'));
+    first.unmount();
+    resetProgrammeAssetCache();
+    mocks.fetchTokenName.mockResolvedValueOnce({ result: 'EUR' });
+    const next = renderHook(() => useProgrammeAsset('CPROGRAMMEB'), { wrapper });
+    await waitFor(() => expect(next.result.current).toBe('EUR'));
+    expect(getConfig).toHaveBeenCalledTimes(2);
+    expect(mocks.fetchTokenName).toHaveBeenCalledTimes(2);
+  });
+
+  it('shares token reads in a mixed list and omits failed, empty and removed IDs', async () => {
+    const sample = FIXTURE_PROGRAMMES[0].id;
+    getConfig.mockRejectedValueOnce(new Error('unavailable'));
+    const { result, rerender } = renderHook((ids: string[]) => useProgrammeAssets(ids), {
+      wrapper,
+      initialProps: ['CBROKEN', sample, '', 'CPROGRAMMEA', 'CPROGRAMMEB', 'CPROGRAMMEC'],
+    });
+    await waitFor(() => expect(result.current).toEqual({
+      [sample]: FIXTURE_ASSET_CODE, CPROGRAMMEA: 'XLM', CPROGRAMMEB: 'USDC', CPROGRAMMEC: 'USDC',
+    }));
+    expect(mocks.fetchTokenName).toHaveBeenCalledTimes(2);
+    rerender([sample]);
+    expect(result.current).toEqual({ [sample]: FIXTURE_ASSET_CODE });
   });
 });

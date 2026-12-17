@@ -1,10 +1,8 @@
 /**
  * Unit and integration tests for transaction lookup and receipt reconstruction (Issue #633).
  *
- * NOTE ON FIXTURES:
- * As documented in src/test/txFixtures.ts, the repository does not contain recorded
- * testnet XDR captures. All fixtures used below are SDK-constructed using fixed test keys
- * and labeled accordingly. A mocked RPC server is used so no tests touch the live network.
+ * Refund and contribution envelopes are built offline by the SDK in txFixtures.
+ * The unrelated invocation below is a recorded Stellar testnet envelope.
  */
 import { describe, it, expect, vi } from 'vitest';
 import { Address, nativeToScVal, xdr } from '@stellar/stellar-sdk';
@@ -147,6 +145,30 @@ describe('parseContribution', () => {
 // parseRefund — unit tests
 // ---------------------------------------------------------------------------
 describe('parseRefund', () => {
+  it('ignores a testnet update_price invocation even with a positive return value', () => {
+    // Horizon testnet envelope_xdr, 2026-12-17T09:55:29Z
+    // https://horizon-testnet.stellar.org/transactions/2c30d3cc858ccc3e97ecb6e9995e547829b8190b19d1f20657251f1c4546d289
+    const envelope = xdr.TransactionEnvelope.fromXDR(
+      'AAAAAgAAAABGE2sbzKtV/4vFCKbIjVWdnM+VY4UlyEe14rK69Cwc3wAPcQEAUjG1AAEXoAAAAAEAAAAAAAAAAAAAAABrI7HJAAAAAAAAAAEAAAAAAAAAGAAAAAAAAAAB6sv4lEsnxzmwzFO682xQ3/D6G7sEbSZQ2QdBzJTXcPQAAAAMdXBkYXRlX3ByaWNlAAAAAwAAABAAAAABAAAAAgAAAA8AAAAFT3RoZXIAAAAAAAAPAAAABEFNWk4AAAAKAAAAAAAAAAAAAAAFaSXShgAAAAUAAAAAayOxdAAAAAEAAAAAAAAAAAAAAAHqy/iUSyfHObDMU7rzbFDf8PobuwRtJlDZB0HMlNdw9AAAAAx1cGRhdGVfcHJpY2UAAAADAAAAEAAAAAEAAAACAAAADwAAAAVPdGhlcgAAAAAAAA8AAAAEQU1aTgAAAAoAAAAAAAAAAAAAAAVpJdKGAAAABQAAAABrI7F0AAAAAAAAAAEAAAAAAAAAAgAAAAYAAAAB6sv4lEsnxzmwzFO682xQ3/D6G7sEbSZQ2QdBzJTXcPQAAAAQAAAAAQAAAAIAAAAPAAAAA09icwAAAAARAAAAAQAAAAIAAAAPAAAABWFzc2V0AAAAAAAAEAAAAAEAAAACAAAADwAAAAVPdGhlcgAAAAAAAA8AAAAEQU1aTgAAAA8AAAAFaW5kZXgAAAAAAAADAAAAHwAAAAEAAAAH6wMnD4tg4KW67VR0kPke6iY0wx4QdewLV1YARXbhyAUAAAACAAAABgAAAAHqy/iUSyfHObDMU7rzbFDf8PobuwRtJlDZB0HMlNdw9AAAABAAAAABAAAAAgAAAA8AAAADT2JzAAAAABEAAAABAAAAAgAAAA8AAAAFYXNzZXQAAAAAAAAQAAAAAQAAAAIAAAAPAAAABU90aGVyAAAAAAAADwAAAARBTVpOAAAADwAAAAVpbmRleAAAAAAAAAMAAAAgAAAAAQAAAAYAAAAB6sv4lEsnxzmwzFO682xQ3/D6G7sEbSZQ2QdBzJTXcPQAAAAUAAAAAQAXRwkAAAAAAAAKDAAAAAAAAC7BAAAAAfQsHN8AAABAGPX9K5iNZm2jR/67tRZxXVZNMZUyEoqd6WNAAKrbsV6JrjCBXS+AgVPqfCAU1bKKu4HbP6/IaTK1jEPCe/rxAQ==',
+      'base64',
+    );
+    expect(parseRefund(envelope, toI128(1n))).toBeNull();
+  });
+
+  it('uses the returned amount even when the partial request differs', () => {
+    const envelope = buildRefundPartialEnvelope(PROGRAMME, DONOR, 50n);
+    expect(parseRefund(envelope, toI128(30n))).toEqual({
+      donor: DONOR, programmeId: PROGRAMME, amount: 30n, partial: true,
+    });
+  });
+
+  it('rejects missing or non-address donor arguments and non-integer results', () => {
+    for (const args of [[], [toI128(1n)]]) {
+      expect(parseRefund(buildOtherContractCallEnvelope(PROGRAMME, 'refund', args), toI128(1n))).toBeNull();
+    }
+    expect(parseRefund(buildRefundEnvelope(PROGRAMME, DONOR), nativeToScVal(true))).toBeNull();
+  });
+
   it('parses a full refund(donor) and reads the amount from returnValue', () => {
     const envelope = buildRefundEnvelope(PROGRAMME, DONOR);
     const returnValue = toI128(180_000_000n); // 18 XLM
@@ -198,6 +220,13 @@ describe('parseRefund', () => {
 // lookupTransaction — full coverage across all transaction states
 // ---------------------------------------------------------------------------
 describe('lookupTransaction', () => {
+  it('propagates RPC errors so they cannot be mistaken for missing transactions', async () => {
+    const failure = new Error('RPC unavailable');
+    const server = { getTransaction: vi.fn().mockRejectedValue(failure) };
+    await expect(lookupTransaction(server as never, FIXTURE_VALID_TX_HASH)).rejects.toBe(failure);
+    expect(server.getTransaction).toHaveBeenCalledWith(FIXTURE_VALID_TX_HASH);
+  });
+
   const BASE_RESPONSE = {
     ledger: 5_000_000,
     createdAt: 1_790_000_000,
