@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { escapeCsvField, csvRow, awardsToCsv, contributionsToCsv, downloadFile, numericCell, payeesToCsv } from './csv';
+import { escapeCsvField, csvRow, awardsToCsv, contributionsToCsv, downloadFile, numericCell, payeesToCsv, signedAttestationsToCsv } from './csv';
 import { parseBulkAddresses } from '../pages/payeeBulk';
 import type { ContributionCard } from './funding';
 import { FIXTURE_AWARDS } from '../fixtures/programmeFixtures';
@@ -287,5 +287,22 @@ describe('payeesToCsv', () => {
       { address: b, label: 'Supplier', status: 'unverified' },
     ]);
     expect(parseBulkAddresses(csv)).toEqual([a, b]);
+  });
+});
+
+describe('signedAttestationsToCsv', () => {
+  it('writes one row per attestation with formulas neutralised', () => {
+    const csv = signedAttestationsToCsv([
+      { uid: 'ab'.repeat(32), programme: '=cmd()', recipient: '@G', tranche: 1, signedAt: 0, status: '+ok' },
+      { uid: 'cd'.repeat(32), programme: '-x', recipient: 'G2', tranche: null, signedAt: null, status: 'found on chain' },
+    ]);
+    const lines = csv.split('\n');
+    expect(lines[0]).toBe('attestation id,programme,recipient,tranche,signed at,status');
+    expect(lines).toHaveLength(3);
+    expect(lines[1]).toContain("'=cmd()");
+    expect(lines[1]).toContain("'@G");
+    expect(lines[1]).toContain("'+ok");
+    expect(lines[1]).toContain('1970-01-01T00:00:00.000Z');
+    expect(lines[2]).toContain("'-x");
   });
 });
