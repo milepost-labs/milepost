@@ -110,13 +110,13 @@ export default defineConfig(({ mode }) => ({
       // Floors sit just under the figures measured when they were introduced,
       // so coverage cannot fall. Raise them when coverage rises; do not lower
       // them to make a PR pass.
-      // Measured: statements 46.17%, branches 42.21%, functions 40.67%,
-      // lines 46.82%.
+      // Measured 2026-12-16 (issue #748): about statements 87%, branches 82%,
+      // functions 86%, lines 89%.
       thresholds: {
-        statements: 46,
-        branches: 42,
-        functions: 40,
-        lines: 46,
+        statements: 85,
+        branches: 80,
+        functions: 84,
+        lines: 87,
       },
     },
   },

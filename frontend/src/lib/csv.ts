@@ -178,6 +178,12 @@ export function contributionsToCsv(cards: readonly ContributionCard[]): string {
   return [header, ...rows].join('\n');
 }
 
+export interface PayeeCsvRow {
+  address: string;
+  label: string;
+  status: string;
+}
+
 export interface SignedAttestationCsvRow {
   uid: string;
   programme: string;
@@ -186,6 +192,16 @@ export interface SignedAttestationCsvRow {
   /** Milliseconds since the epoch, when this browser recorded it. */
   signedAt: number | null;
   status: string;
+}
+
+/**
+ * The payee list as CSV: address, label, status. The address is the first
+ * column, so the file pastes straight back into the bulk form, which reads the
+ * first field of each line and skips the header.
+ */
+export function payeesToCsv(rows: readonly PayeeCsvRow[]): string {
+  const header = csvRow(['address', 'label', 'status']);
+  return [header, ...rows.map((r) => csvRow([r.address, r.label, r.status]))].join('\n');
 }
 
 /**

@@ -15,12 +15,35 @@ import { useIndexedList, useProgrammeParam } from '../hooks';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { useReleaseDeadlines } from '../hooks/useReleaseDeadlines';
 import { contributionsToCsv, downloadFile } from '../lib/csv';
-import { contributionCard, fundingTotals } from '../lib/funding';
+import { contributionCard, fundingTotals, type FundingTotals } from '../lib/funding';
 import { fetchProgrammes } from '../lib/indexer';
 import { formatFigure, mergeProgrammes } from '../lib/programmeView';
 import './FunderDashboard.css';
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * A stat tile's figure, never a sum across assets. With one asset it's a
+ * plain number with its unit beside it, as before; with several, one line
+ * per asset, each with its own unit.
+ */
+function perAssetFigure(totals: FundingTotals[], amount: (t: FundingTotals) => bigint) {
+  if (totals.length <= 1) {
+    return { value: formatFigure(totals[0] ? amount(totals[0]) : 0n), unit: totals[0]?.asset ?? undefined };
+  }
+  return {
+    value: (
+      <>
+        {totals.map((t) => (
+          <div key={t.asset ?? 'unknown'}>
+            {formatFigure(amount(t))} <small>{t.asset ?? ''}</small>
+          </div>
+        ))}
+      </>
+    ),
+    unit: undefined,
+  };
+}
 
 /**
  * `/funders`: what a funder has put in, where it went, and what they can take
@@ -61,9 +84,10 @@ export const FunderDashboard = () => {
     );
   }, [programmes, refunded]);
   const exportableCount = useMemo(() => cards.filter((c) => !c.sample).length, [cards]);
-  const totals = fundingTotals(cards);
-  // Every stand-in contribution is in its programme's asset; they share one.
-  const asset = cards[0]?.asset ?? null;
+  const totalsByAsset = fundingTotals(cards);
+  // Counts, not amounts, so combining across assets is fine.
+  const programmeCount = new Set(cards.map((c) => c.programmeId)).size;
+  const refundableProgrammeCount = cards.filter((c) => c.claimable).length;
   const sampleIds = useMemo(() => new Set(programmes.filter((p) => p.sample).map((p) => p.id)), [programmes]);
 
   const contributionProgrammeIds = useMemo(
@@ -158,23 +182,20 @@ export const FunderDashboard = () => {
           <section className="ui-stat-tiles ui-stat-tiles--three" aria-label="Your funding">
             <StatTile
               label="Contributed"
-              value={formatFigure(totals.contributed)}
-              unit={asset ?? undefined}
-              hint={`Across ${plural(totals.programmes, 'programme', 'programmes')}`}
+              {...perAssetFigure(totalsByAsset, (t) => t.contributed)}
+              hint={`Across ${plural(programmeCount, 'programme', 'programmes')}`}
             />
             <StatTile
               label="Released to people"
-              value={formatFigure(totals.released)}
-              unit={asset ?? undefined}
+              {...perAssetFigure(totalsByAsset, (t) => t.released)}
               hint="Your share of releases so far"
             />
             <StatTile
               label="Refundable now"
-              value={formatFigure(totals.refundableNow)}
-              unit={asset ?? undefined}
+              {...perAssetFigure(totalsByAsset, (t) => t.refundableNow)}
               hint={
-                totals.refundablePrograms > 0
-                  ? `From ${plural(totals.refundablePrograms, 'programme', 'programmes')}`
+                refundableProgrammeCount > 0
+                  ? `From ${plural(refundableProgrammeCount, 'programme', 'programmes')}`
                   : 'Nothing to claim yet'
               }
               highlight

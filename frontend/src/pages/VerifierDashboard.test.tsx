@@ -188,8 +188,9 @@ describe('VerifierDashboard — a request link', () => {
     expect(screen.getByText('Plot 14')).toBeTruthy();
     expect(screen.getByText('From their link, not the chain')).toBeTruthy();
     // tranches_released is 1, so the next tranche is 2 of 3: the link agrees.
-    expect(screen.getByText('2 of 3')).toBeTruthy();
-    expect(screen.getByText('100 XLM')).toBeTruthy();
+    // The award and the token name are separate reads from the schema above.
+    expect(await screen.findByText('2 of 3')).toBeTruthy();
+    expect(await screen.findByText('100 XLM')).toBeTruthy();
     expect(client(PROGRAMME).get_award).toHaveBeenCalledWith({ recipient: RECIPIENT });
 
     await screen.findByText('Tick the box above to confirm you checked it yourself.');

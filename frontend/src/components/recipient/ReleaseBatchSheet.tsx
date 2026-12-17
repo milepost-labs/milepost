@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Award } from '@milepost/program';
 import type { RecipientAwardFixture } from '../../fixtures/recipientFixtures';
 import { useAnnouncer } from '../../context/useAnnouncer';
@@ -164,20 +164,22 @@ export function ReleaseBatchSheet({
   };
 
   // The contract names no proof, so say what it did say, plus which one we found.
-  const shownError: Explained | null =
-    tx.error && tx.error.code !== undefined && PROOF_REFUSED.includes(tx.error.code)
-      ? {
-          ...tx.error,
-          action: refusal ?? 'One bad proof stops all of them, so none were released.',
-        }
-      : tx.error;
+  const shownError: Explained | null = useMemo(
+    () =>
+      tx.error && tx.error.code !== undefined && PROOF_REFUSED.includes(tx.error.code)
+        ? {
+            ...tx.error,
+            action: refusal ?? 'One bad proof stops all of them, so none were released.',
+          }
+        : tx.error,
+    [tx.error, refusal],
+  );
 
   useEffect(() => {
     if (tx.phase === 'error' && shownError) {
       announce(`Tranches not released. ${shownError.message} ${shownError.action ?? ''}`.trim(), 'alert');
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [announce, tx.phase, tx.error, refusal]);
+  }, [announce, tx.phase, shownError]);
 
   const close = () => {
     if (tx.busy) return;

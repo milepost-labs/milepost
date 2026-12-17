@@ -13,18 +13,23 @@ export const ThemeContext = createContext<ThemeContextType | undefined>(undefine
 
 export const THEME_STORAGE_KEY = 'milepost-theme';
 
-/**
- * The saved choice if there is one, otherwise the system preference.
- *
- * Storage can throw (private windows, blocked site data), and a theme is not
- * worth failing to render over, so any error falls back to the system.
- */
-export function readInitialTheme(): Theme {
+/** The reader's own pick, or null. Storage can throw (private windows, blocked site data). */
+export function readSavedTheme(): Theme | null {
   try {
     const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
     if (saved === 'light' || saved === 'dark') return saved;
   } catch {
-    // Fall through to the system preference.
+    // Treated as no choice.
   }
+  return null;
+}
+
+/**
+ * The saved choice if there is one, otherwise the system preference. A theme is
+ * not worth failing to render over, so any error falls back to the system.
+ */
+export function readInitialTheme(): Theme {
+  const saved = readSavedTheme();
+  if (saved) return saved;
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }

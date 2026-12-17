@@ -11,6 +11,7 @@ import { usePageTitle } from '../hooks/usePageTitle';
 import { useIndexedList } from '../hooks/useIndexedList';
 import { useContractRead, useContractResult } from '../hooks/useContractRead';
 import { formatDateTime, explorerUrl, truncateAddress } from '../lib/format';
+import { EXPECTED_NETWORK_NAME } from '../context/walletStore';
 import { formatShare, formatIn } from '../lib/funding';
 import { explain } from '../lib/errors';
 import { fetchProgrammes } from '../lib/indexer';
@@ -147,10 +148,10 @@ function ResultView({
     return (
       <Notice tone="warn" role="status">
         <span>
-          <strong>The network no longer has this transaction.</strong> The RPC keeps a recent window only. Check it’s a
-          testnet hash, or look it up on the explorer.
+          <strong>The network no longer has this transaction.</strong> The RPC keeps a recent window only. Check it’s a{' '}
+          {EXPECTED_NETWORK_NAME.toLowerCase()} hash, or look it up on the explorer.
         </span>
-        <a className="ui-button ui-button--secondary ui-button--sm" href={explorerUrl(hash, 'TESTNET')} target="_blank" rel="noreferrer">
+        <a className="ui-button ui-button--secondary ui-button--sm" href={explorerUrl(hash, EXPECTED_NETWORK_NAME)} target="_blank" rel="noreferrer">
           Open the explorer
         </a>
       </Notice>
@@ -271,7 +272,7 @@ function RebuiltReceipt({
         />
         <div className="receipt-card__actions">
           <CopyButton value={hash} label="Copy hash" showLabel />
-          <a className="ui-button ui-button--ghost ui-button--sm" href={explorerUrl(hash, 'TESTNET')} target="_blank" rel="noreferrer">
+          <a className="ui-button ui-button--ghost ui-button--sm" href={explorerUrl(hash, EXPECTED_NETWORK_NAME)} target="_blank" rel="noreferrer">
             <ExternalLink size={16} aria-hidden="true" /> View on the explorer
           </a>
           <CopyButton value={text} label="Copy receipt as text" showLabel />
@@ -365,7 +366,7 @@ function RebuiltRefundReceipt({
         <CopyButton value={hash} label="Copy hash" showLabel />
         <a
           className="ui-button ui-button--ghost ui-button--sm"
-          href={explorerUrl(hash, 'TESTNET')}
+          href={explorerUrl(hash, EXPECTED_NETWORK_NAME)}
           target="_blank"
           rel="noreferrer"
         >

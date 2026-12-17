@@ -345,7 +345,10 @@ function ReleaseSheet({
     onClose();
   };
 
-  const declined = tx.error !== null && tx.phase === 'idle';
+  // A failure is shown whenever there is an error and nothing in flight,
+  // the same rule `TxSheet` uses, because `useTransaction` returns to idle
+  // (not error) for answers like a declined signature.
+  const failed = tx.error !== null && !tx.busy && tx.phase !== 'success';
 
   return (
     <Modal open={open} onClose={close} title={`Release tranche ${tranche}`} eyebrow={award.programmeName} busy={tx.busy}>
@@ -378,7 +381,7 @@ function ReleaseSheet({
             </p>
           )}
         </TxDone>
-      ) : tx.phase === 'error' && tx.error ? (
+      ) : failed && tx.error ? (
         <TxFailed title="Tranche not released" explained={tx.error} onRetry={() => void release()} />
       ) : tx.busy ? (
         <TxPending title={`Releasing tranche ${tranche}`} phase={tx.phase} />
@@ -461,11 +464,6 @@ function ReleaseSheet({
             <p className="award-card__release-intro">
               A sample programme has no contract, so this release stands in for the real one.
             </p>
-          )}
-          {declined && tx.error && (
-            <Notice tone="info">
-              {tx.error.message} {tx.error.action}
-            </Notice>
           )}
           {isReal && proofRead.error !== null && !proofProblem && !proofChecking && (
             <Notice tone="info">

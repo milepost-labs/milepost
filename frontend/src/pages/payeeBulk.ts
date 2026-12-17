@@ -22,12 +22,16 @@ export interface BulkAddress {
   status: BulkStatus;
 }
 
-/** One address per line, trimmed, blank lines dropped. */
+/**
+ * One address per line, trimmed, blank lines dropped. A line may also be a CSV
+ * row (as the payee export writes it): only its first field is read, and an
+ * `address` header line is skipped.
+ */
 export function parseBulkAddresses(text: string): string[] {
   return text
     .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line !== '');
+    .map((line) => line.split(',')[0].trim().replace(/^"(.*)"$/, '$1').trim())
+    .filter((line) => line !== '' && line.toLowerCase() !== 'address');
 }
 
 /**

@@ -1,12 +1,26 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import * as freighter from '@stellar/freighter-api';
 import { NETWORK } from '../config/network';
 import { WalletProvider } from './WalletContext';
 import { useWallet } from './useWallet';
 
+const watcher = vi.hoisted(() => ({
+  emit: null as null | ((change: { address: string; network: string; networkPassphrase: string }) => void),
+  stopped: 0,
+}));
+
 vi.mock('@stellar/freighter-api', () => ({
+  WatchWalletChanges: class {
+    watch(callback: NonNullable<typeof watcher.emit>) {
+      watcher.emit = callback;
+      return {};
+    }
+    stop() {
+      watcher.stopped += 1;
+    }
+  },
   isConnected: vi.fn(),
   isAllowed: vi.fn(),
   getAddress: vi.fn(),
@@ -102,6 +116,8 @@ function renderWallet() {
 describe('WalletContext', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    watcher.emit = null;
+    watcher.stopped = 0;
     // Default happy-path setup
     vi.mocked(freighter.isConnected).mockResolvedValue({ isConnected: true });
     vi.mocked(freighter.isAllowed).mockResolvedValue({ isAllowed: true });
@@ -271,6 +287,26 @@ describe('WalletContext', () => {
       expect(screen.getByRole('status', { name: 'status' }).textContent).toBe('wrong-network');
     });
     expect(screen.getByRole('alert', { name: 'network-error' }).textContent).toContain('an unknown network');
+  });
+
+  it('follows an account switch and stops watching on disconnect', async () => {
+    renderWallet();
+    await waitFor(() => expect(watcher.emit).not.toBeNull());
+
+    const next = `GB${'A'.repeat(54)}`;
+    act(() => watcher.emit!({ address: next, network: 'TESTNET', networkPassphrase: EXPECTED_PASSPHRASE }));
+    expect(screen.getByRole('note', { name: 'address' }).textContent).toBe(next);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+    expect(watcher.stopped).toBe(1);
+  });
+
+  it('stops watching on unmount', async () => {
+    const view = renderWallet();
+    await waitFor(() => expect(watcher.emit).not.toBeNull());
+
+    view.unmount();
+    expect(watcher.stopped).toBe(1);
   });
 
   it('disconnects and clears address when user clicks Disconnect', async () => {
