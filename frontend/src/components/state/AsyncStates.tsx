@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react';
+import { useMemo, useRef, type ReactNode } from 'react';
 import { RefreshCw, TriangleAlert } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
 import { explain, formatErrorDetails, isFailure, type ContractName, type Explained } from '../../lib/errors';
@@ -178,12 +178,12 @@ export function ErrorPanel({
       : null;
 
   const { pathname } = useLocation();
-  // Recomputed only when a new error arrives, not on every render, so
-  // "Time" reflects when this failure happened rather than when it was last
-  // painted.
+  // Read through a ref so a route change alone doesn't restamp "Time" for an
+  // error that already happened; only a new `explained` restamps it.
+  const pathnameRef = useRef(pathname);
+  pathnameRef.current = pathname;
   const details = useMemo(
-    () => formatErrorDetails(explained, { route: pathname, time: new Date() }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    () => formatErrorDetails(explained, { route: pathnameRef.current, time: new Date() }),
     [explained],
   );
 
