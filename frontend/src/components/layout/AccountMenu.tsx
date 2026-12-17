@@ -7,6 +7,7 @@ import { useAnnouncer } from '../../context/useAnnouncer';
 import { truncateAddress } from '../../lib/format';
 import { formatAmount } from '../../lib/amount';
 import { useBalances } from '../../hooks/useBalances';
+import { friendbotFailureMessage } from '../../lib/friendbot';
 import { AddressChip } from '../ui';
 import { useDetailsMenu } from './useDetailsMenu';
 
@@ -58,26 +59,35 @@ export function AccountMenu({ address }: { address: string }) {
     setFundingState('funding');
     setFundingError(null);
 
-    try {
-      const response = await fetch(`https://friendbot.stellar.org/?addr=${encodeURIComponent(address)}`);
-      if (!response.ok) {
-        const errorText = await response.text().catch(() => '');
-        throw new Error(errorText || `Friendbot error (${response.status})`);
-      }
-
-      setFundingState('success');
-      // One polite announcement; the sentence rendered below stays visual, so
-      // the success is announced once rather than twice (#484).
-      announce(FUNDED_MESSAGE);
-      await balances.refetch();
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Friendbot request failed';
+    // Friendbot's failure body is a JSON problem document, not prose, so it is
+    // mapped to a plain message and never shown or announced as is.
+    const fail = (message: string) => {
       setFundingState('error');
       setFundingError(message);
       // Funding failed: assertive, and announced by the shared region only —
       // the on-screen message carries no `role` of its own.
       announce(message, 'alert');
+    };
+
+    let response: Response;
+    try {
+      response = await fetch(`https://friendbot.stellar.org/?addr=${encodeURIComponent(address)}`);
+    } catch {
+      fail(friendbotFailureMessage({ status: 0, body: '' }));
+      return;
     }
+
+    if (!response.ok) {
+      const body = await response.text().catch(() => '');
+      fail(friendbotFailureMessage({ status: response.status, body }));
+      return;
+    }
+
+    setFundingState('success');
+    // One polite announcement; the sentence rendered below stays visual, so
+    // the success is announced once rather than twice (#484).
+    announce(FUNDED_MESSAGE);
+    await balances.refetch();
   };
 
   const renderXlmBalance = () => {
