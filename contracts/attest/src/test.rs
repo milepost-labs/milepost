@@ -705,3 +705,25 @@ fn a_failed_call_publishes_nothing() {
     assert_eq!(repeat, Err(Ok(Error::SchemaAlreadyExists)));
     assert_events(&f.env, &f.client.address, &[]);
 }
+
+#[test]
+fn attestation_expires_at_exact_expiry_time() {
+    let f = setup();
+    let schema = open_schema(&f);
+    let expires_at = f.env.ledger().timestamp() + 1_000;
+    let uid = f.client.attest(
+        &f.authority,
+        &schema,
+        &f.subject,
+        &hash(&f.env, 1),
+        &Some(expires_at),
+    );
+
+    f.env.ledger().set_timestamp(expires_at - 1);
+    assert!(f.client.is_valid(&uid));
+    assert!(f.client.verify(&uid, &f.subject, &schema, &f.authority));
+
+    f.env.ledger().set_timestamp(expires_at);
+    assert!(!f.client.is_valid(&uid));
+    assert!(!f.client.verify(&uid, &f.subject, &schema, &f.authority));
+}
