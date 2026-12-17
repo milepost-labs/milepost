@@ -193,6 +193,8 @@ export function contributionCard(
 }
 
 export interface FundingTotals {
+  /** Null groups cards whose asset is not yet known (a real programme still loading). */
+  asset: string | null;
   contributed: bigint;
   programmes: number;
   /** Your share of what has been released to recipients so far. */
@@ -202,14 +204,23 @@ export interface FundingTotals {
   refundablePrograms: number;
 }
 
-export function fundingTotals(cards: ContributionCard[]): FundingTotals {
-  return {
-    contributed: cards.reduce((sum, card) => sum + card.amount, 0n),
-    programmes: new Set(cards.map((card) => card.programmeId)).size,
-    released: cards.reduce((sum, card) => sum + card.releasedShare, 0n),
-    refundablePrograms: cards.filter((card) => card.claimable).length,
-    refundableNow: cards.filter((card) => card.claimable).reduce((sum, card) => sum + card.refundable, 0n),
-  };
+/**
+ * Totals per asset, never summed across assets: a donor who funded both an
+ * XLM and a USDC programme gets one entry per asset, not one meaningless sum.
+ */
+export function fundingTotals(cards: ContributionCard[]): FundingTotals[] {
+  const assets = [...new Set(cards.map((card) => card.asset))].sort((a, b) => (a ?? '').localeCompare(b ?? ''));
+  return assets.map((asset) => {
+    const forAsset = cards.filter((card) => card.asset === asset);
+    return {
+      asset,
+      contributed: forAsset.reduce((sum, card) => sum + card.amount, 0n),
+      programmes: new Set(forAsset.map((card) => card.programmeId)).size,
+      released: forAsset.reduce((sum, card) => sum + card.releasedShare, 0n),
+      refundablePrograms: forAsset.filter((card) => card.claimable).length,
+      refundableNow: forAsset.filter((card) => card.claimable).reduce((sum, card) => sum + card.refundable, 0n),
+    };
+  });
 }
 
 /** The fee rate a programme charges, derived from its fee over its contributions. */

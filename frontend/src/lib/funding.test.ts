@@ -91,7 +91,10 @@ describe('fundingTotals', () => {
       ),
     ];
     const totals = fundingTotals(cards);
-    expect(totals).toMatchObject({
+    // Both cards share one asset, so there is exactly one group.
+    expect(totals).toHaveLength(1);
+    expect(totals[0]).toMatchObject({
+      asset: 'USDC',
       contributed: 15_000_000_000n,
       programmes: 2,
       refundableNow: 4_950_000_000n,
@@ -99,7 +102,29 @@ describe('fundingTotals', () => {
     });
     // Each funder's share of releases: the amount over everything contributed,
     // times what was released.
-    expect(totals.released).toBe(cards.reduce((sum, card) => sum + card.releasedShare, 0n));
+    expect(totals[0].released).toBe(cards.reduce((sum, card) => sum + card.releasedShare, 0n));
+  });
+
+  it('never adds amounts across assets: one entry per asset, each totaled on its own', () => {
+    const xlmCard = {
+      ...contributionCard(contribution({ amount: '10000000000' }), programme({ phase: 'Open', refundable: '0' })),
+      asset: 'XLM',
+    };
+    const usdcCard = contributionCard(
+      contribution({ programmeId: 'CB', amount: '5000000000' }),
+      programme({ phase: 'Cancelled', contributed: '5000000000', refundable: '4950000000' }),
+    );
+    const totals = fundingTotals([xlmCard, usdcCard]);
+
+    expect(totals).toHaveLength(2);
+    const byAsset = Object.fromEntries(totals.map((t) => [t.asset, t]));
+    expect(byAsset.XLM).toMatchObject({ contributed: 10_000_000_000n, programmes: 1 });
+    expect(byAsset.USDC).toMatchObject({
+      contributed: 5_000_000_000n,
+      programmes: 1,
+      refundableNow: 4_950_000_000n,
+      refundablePrograms: 1,
+    });
   });
 
   it("works out the funder's share and their share of what was released", () => {
@@ -128,9 +153,9 @@ describe('fundingTotals', () => {
   });
 
   it('matches the fixture set', () => {
-    expect(fundingTotals(FIXTURE_CONTRIBUTIONS.map((c) => contributionCard(c, undefined))).contributed).toBe(
-      35_000_000_000n,
-    );
+    const totals = fundingTotals(FIXTURE_CONTRIBUTIONS.map((c) => contributionCard(c, undefined)));
+    expect(totals).toHaveLength(1);
+    expect(totals[0].contributed).toBe(35_000_000_000n);
   });
 });
 
