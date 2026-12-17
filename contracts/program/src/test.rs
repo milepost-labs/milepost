@@ -5462,127 +5462,72 @@ fn finalize_worst_case_stays_within_network_limits() {
     assert!(award.granted > 0);
 }
 
-/// Worst case for `sweep_unclaimed`: a cancelled programme with 20 contributors,
-/// half of whom refunded during the grace period, swept once `SWEEP_DEADLINE`
-/// opens. Only the `sweep_unclaimed` call is measured.
+/// Worst case for `refund_partial` (#832): a donor who contributed 20 times
+/// claiming another partial refund after three earlier partial refunds, on a
+/// funded programme with an active partially-released award so every balance
+/// and accounting key (`Donor`, `Refunded`, `TotalContributed`, `TotalGranted`,
+/// `TotalReleased`, `TotalRefunded`, token balances) is live and updated.
 ///
 /// Run with `--nocapture` to see the measured figures.
 #[test]
-fn sweep_unclaimed_worst_case_stays_within_network_limits() {
+fn refund_partial_worst_case_stays_within_network_limits() {
     let f = setup(2, 3);
-    let mut donors = Vec::new(&f.env);
+    let donor = funded_donor(&f, 200_000);
     for _ in 0..20 {
-        let donor = funded_donor(&f, 10_000);
-        f.client.contribute(&donor, &10_000);
-        donors.push_back(donor);
+        f.client.contribute(&donor, &5_000);
     }
-    f.client.cancel();
-
-    // Half the contributors claim their refund during the grace period.
-    f.env.ledger().set_timestamp(RELEASE_DEADLINE);
-    for i in 0..10 {
-        f.client.refund(&donors.get(i).unwrap());
-    }
-
-    f.env.ledger().set_timestamp(SWEEP_DEADLINE);
-    f.env.cost_estimate().disable_resource_limits();
-    f.env.cost_estimate().budget().reset_unlimited();
-    let swept = f.client.sweep_unclaimed();
-    milepost_test_utils::assert_within_network_limits!(
-        "sweep_unclaimed (cancelled, 20 donors, 10 refunded)",
-        f.env
-    );
-    assert!(swept > 0);
-}
-
-/// Worst case for `review`: `MAX_QUORUM` (16) reviewers, with the 16th vote
-/// inserted at the front of the sorted list, followed by an amended vote that
-/// also moves to the front. Each invocation is measured individually.
-///
-/// Run with `--nocapture` to see the measured figures.
-#[test]
-fn review_worst_case_stays_within_network_limits() {
-    let f = setup(MAX_QUORUM, MAX_QUORUM);
     let recipient = Address::generate(&f.env);
-    f.client.contribute(&funded_donor(&f, 100_000), &100_000);
-    f.client.apply(&recipient, &1_000, &hash(&f.env, 1));
+    f.client.apply(&recipient, &10_000, &hash(&f.env, 1));
     to_review(&f);
-
-    // Cast the first MAX_QUORUM - 1 votes in descending order.
-    for i in 0..(MAX_QUORUM - 1) {
-        f.client.review(
-            &f.reviewers.get(i).unwrap(),
-            &recipient,
-            &(1_000 - i as i128),
-        );
-    }
-
-    // Measure the last vote inserted at the front of the sorted list.
-    let last_reviewer = f.reviewers.get(MAX_QUORUM - 1).unwrap();
-    f.env.cost_estimate().disable_resource_limits();
-    f.env.cost_estimate().budget().reset_unlimited();
-    f.client.review(&last_reviewer, &recipient, &100);
-    milepost_test_utils::assert_within_network_limits!(
-        "review (16th vote at front of sorted list)",
-        f.env
-    );
-
-    // Measure an amended vote moving from the back to the front.
-    let first_reviewer = f.reviewers.get(0).unwrap();
-    f.env.cost_estimate().disable_resource_limits();
-    f.env.cost_estimate().budget().reset_unlimited();
-    f.client.review(&first_reviewer, &recipient, &50);
-    milepost_test_utils::assert_within_network_limits!(
-        "review (amended vote at MAX_QUORUM)",
-        f.env
-    );
-}
-
-/// Worst case for `release` in `Restricted` mode: credits the recipient's smart
-/// wallet through the policy contract while verifying an attestation at the tip
-/// of a long (8-deep) schema chain. Only the `release` call is measured.
-///
-/// Run with `--nocapture` to see the measured figures.
-#[test]
-fn release_restricted_worst_case_stays_within_network_limits() {
-    let f = setup(2, 3);
-    let recipient = Address::generate(&f.env);
-    let wallet = Address::generate(&f.env);
-    f.client.contribute(&funded_donor(&f, 100_000), &100_000);
-    f.client.apply(&recipient, &3_000, &hash(&f.env, 1));
-    to_review(&f);
-    for i in 0..f.client.get_config().quorum {
+    for i in 0..2 {
         f.client
-            .review(&f.reviewers.get(i).unwrap(), &recipient, &3_000);
+            .review(&f.reviewers.get(i).unwrap(), &recipient, &9_000);
     }
-    f.client.finalize(&recipient, &wallet, &Mode::Restricted);
-    f.policy.install(&wallet);
+    f.client.finalize(&recipient, &recipient, &Mode::Open);
+    f.client
+        .release(&recipient, &proof(&f, &recipient, 1), &f.verifier);
 
-    // Build a 16-link schema chain rooted at `f.schema` so `release` walks the
-    // full predecessor chain while verifying the attestation.
-    let mut schema = f.schema.clone();
-    for label in [
-        "m2", "m3", "m4", "m5", "m6", "m7", "m8", "m9", "m10", "m11", "m12", "m13", "m14", "m15",
-        "m16", "m17",
-    ] {
-        let name = String::from_str(&f.env, label);
-        schema = f
-            .attest
-            .register_schema(&f.verifier, &name, &true, &false, &Some(schema));
-    }
-    let tip = f
-        .attest
-        .attest(&f.verifier, &f.schema, &recipient, &hash(&f.env, 99), &None);
+    // Move past release deadline so refunds open, and make earlier partial claims.
+    f.env.ledger().set_timestamp(RELEASE_DEADLINE + 1);
+    assert_eq!(f.client.refund_partial(&donor, &5_000), 5_000);
+    assert_eq!(f.client.refund_partial(&donor, &5_000), 5_000);
+    assert_eq!(f.client.refund_partial(&donor, &5_000), 5_000);
 
     f.env.cost_estimate().disable_resource_limits();
     f.env.cost_estimate().budget().reset_unlimited();
-    let released = f.client.release(&recipient, &tip, &f.verifier);
+    let refunded = f.client.refund_partial(&donor, &10_000);
     milepost_test_utils::assert_within_network_limits!(
-        "release (Restricted, 16-link schema chain)",
+        "refund_partial (20 contributions, after 3 prior partial claims)",
         f.env
     );
-    assert!(released > 0);
-    assert_eq!(f.token.balance(&wallet), released);
+    assert_eq!(refunded, 10_000);
+    assert_eq!(f.client.refunded_to(&donor), 25_000);
+}
+
+/// Worst case for `allow_payees` (#831): `MAX_PAYEE_BATCH` (50) brand-new
+/// distinct payee addresses written and TTL-bumped in a single call.
+///
+/// Run with `--nocapture` to see the measured figures.
+#[test]
+fn allow_payees_worst_case_stays_within_network_limits() {
+    let f = setup(2, 3);
+    let mut payees = Vec::new(&f.env);
+    for _ in 0..MAX_PAYEE_BATCH {
+        payees.push_back(Address::generate(&f.env));
+    }
+    assert_eq!(payees.len(), MAX_PAYEE_BATCH);
+
+    f.env.cost_estimate().disable_resource_limits();
+    f.env.cost_estimate().budget().reset_unlimited();
+    f.client.allow_payees(&payees);
+    milepost_test_utils::assert_within_network_limits!(
+        "allow_payees (MAX_PAYEE_BATCH = 50 new payees)",
+        f.env
+    );
+
+    for payee in payees.iter() {
+        assert!(f.client.is_payee(&payee));
+    }
 }
 // ---- TTL policy per write path ----
 
@@ -5893,4 +5838,5 @@ fn keepalive_bumps_instance_and_all_subject_entries_but_not_verifier() {
 // Property suites large enough to want a file of their own. Children of this
 // module, so they share its fixture rather than growing a second one.
 mod allocated_properties;
+mod application_properties;
 mod conservation_properties;

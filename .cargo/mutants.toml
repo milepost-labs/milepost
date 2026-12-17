@@ -22,19 +22,19 @@ exclude_globs = [
   "contracts/policy-spend/src/test.rs",
   "contracts/policy-spend/src/*_test.rs",
 ]
-test_package = [
-  "milepost-program",
-  "milepost-registry",
-  "milepost-attest",
-  "milepost-record",
-  "milepost-policy-spend",
-]
+# Do not pin `test_package` to every contract crate: doing so forced every
+# mutant in `milepost-registry`, `milepost-record`, and `milepost-attest` to
+# execute the entire `milepost-program` test suite first, exhausting the 90s
+# test timeout on registry mutants before `milepost-registry`'s own tests ran.
+# Leaving `test_package` unset lets cargo-mutants run each mutated package's
+# own test suite directly (#837).
 
-# The proptests are skipped. With random inputs a mutant can be caught on one run
-# and survive the next, so the verdict — and the build — would flap. A mutant
-# counts as caught only when a deterministic example test catches it, which also
-# means every surviving mutant is fixed by adding an example that names the case.
-additional_cargo_test_args = ["--", "--skip", "proptests"]
+# The proptests (both `mod proptests` and the `*_properties` suites) are
+# skipped. With random inputs a mutant can be caught on one run and survive
+# the next, so the verdict — and the build — would flap. A mutant counts as
+# caught only when a deterministic example test catches it, which also means
+# every surviving mutant is fixed by adding an example that names the case.
+additional_cargo_test_args = ["--", "--skip", "proptests", "--skip", "_properties"]
 
 # The suite takes a few seconds unmutated, so the auto-set timeout lands at the
 # 20-second floor. With two mutants building and testing at once on a CI runner
