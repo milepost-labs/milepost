@@ -573,7 +573,7 @@ function ProgrammeCard({
       ) : (
         <>
           <span className="directory-card__money">
-            <MoneyRow chain={chain} count={40} variant="card" />
+            <MoneyRow chain={chain} count={40} variant="card" asset={asset} />
           </span>
 
           <span className="directory-card__figures">
