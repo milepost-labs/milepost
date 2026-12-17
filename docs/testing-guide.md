@@ -251,6 +251,27 @@ and decide which of two things it is:
 When in doubt it is (1). "No test would notice" is the finding; "it cannot
 happen" needs an argument.
 
+### Mutants that do not compile
+
+A mutant that does not build is **unviable**: it tests nothing. The report
+lists them under "Unviable mutants", and `scripts/mutants.sh` fails a run in
+which more than 5% are unviable. The build log for each is in
+`mutants.out/log/`. Two causes have been dealt with in `.cargo/mutants.toml`:
+
+- **A lint, not the mutation.** Tests compare TTLs with `BUMP_LEDGERS - 1`.
+  Mutating `90 * DAY_IN_LEDGERS` to `/` or `+` makes that overflow at compile
+  time, and the deny-by-default `arithmetic_overflow` lint stopped the test
+  crate building. `cap_lints = true` turns lints into warnings for mutation
+  runs, so the mutant builds and the test catches it.
+- **A replacement value the type cannot have.** For a return type it has no
+  rule for, cargo-mutants returns `Default::default()`. Contract types such as
+  `Schema` or `Award`, and the SDK's `Address` and `BytesN<32>`, have no
+  `Default`, so those mutants can never compile. They are excluded by return
+  type, with counts, like the equivalent mutants.
+
+If the share rises again, read a few logs first: many unviable mutants from
+one cause usually mean the tree, not the mutations, needs fixing.
+
 ### Explained survivors
 
 | Mutant | Why it is excluded |
