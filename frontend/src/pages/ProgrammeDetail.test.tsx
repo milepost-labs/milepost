@@ -6,6 +6,7 @@ import { ProgrammeDetail } from './ProgrammeDetail';
 import { canonicalize, metadataHash } from '../lib/metadata';
 import { FIXTURE_PROGRAMMES } from '../fixtures/programmes';
 import { forgetPaused } from '../lib/paused';
+import { resetProgrammeAssetCache } from '../hooks/useProgrammeAsset';
 
 // Issue #342 — the programme detail page. One page shows a real programme's
 // on-chain reads (phase, money, config, registry), what each phase lets you do,
@@ -177,6 +178,7 @@ const moneyReady = () => screen.findByText('Budget 7,920.00 XLM');
 beforeEach(() => {
   // The paused flag is cached per programme for a few seconds; start each test fresh.
   forgetPaused();
+  resetProgrammeAssetCache();
   hashChecks.length = 0;
   // The description store answers "none here" unless a test says otherwise.
   vi.stubGlobal('fetch', async () => new Response('{}', { status: 404 }));
@@ -664,5 +666,34 @@ describe('ProgrammeDetail — contract held balance', () => {
     expect(alert).toBeTruthy();
     expect(alert?.textContent).toContain('7,500.00 XLM');
     expect(alert?.textContent).toContain('8,000.00 XLM');
+  });
+});
+
+describe('ProgrammeDetail — the programme asset', () => {
+  afterEach(() => {
+    tokenNameMock.mockImplementation(async () => ({ result: 'native' }));
+  });
+
+  it('names a non-native token beside the amounts', async () => {
+    tokenNameMock.mockImplementation(async () => ({ result: `USDC:GB${'B'.repeat(54)}` }));
+    renderProgramme(`/programme/${REAL_ID}`);
+
+    expect(await screen.findByText('Budget 7,920.00 USDC')).toBeTruthy();
+    const rules = screen.getByRole('list', { name: 'Programme rules' });
+    expect(within(rules).getByText('8,000.00 USDC')).toBeTruthy();
+    expect(screen.queryByText('Budget 7,920.00 XLM')).toBeNull();
+  });
+
+  it('shows figures with no unit while the asset is loading', async () => {
+    tokenNameMock.mockImplementation(() => new Promise<{ result: string }>(() => {}));
+    renderProgramme(`/programme/${REAL_ID}`);
+
+    expect(await screen.findByText('Budget 7,920.00')).toBeTruthy();
+    const funding = screen.getByRole('region', { name: 'Programme funding summary' });
+    expect(await within(funding).findByText('8,000')).toBeTruthy();
+    expect(within(funding).queryByText('XLM')).toBeNull();
+    expect(within(funding).queryByText('USDC')).toBeNull();
+    const rules = screen.getByRole('list', { name: 'Programme rules' });
+    expect(within(rules).getByText('8,000.00')).toBeTruthy();
   });
 });

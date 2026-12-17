@@ -22,13 +22,14 @@ import { usePageTitle } from "../hooks/usePageTitle";
 import { useContractRead, useContractResult, useIndexedList, useProgramme, useProgrammePaused, type ContractRead } from "../hooks";
 import { useContractTokenBalance } from "../hooks/useProgrammeBalance";
 import { useLedgerCloseTime } from "../hooks/useLedgerCloseTime";
+import { useProgrammeAsset } from "../hooks/useProgrammeAsset";
 import { balanceDiscrepancy, expectedContractBalance } from "../lib/contractBalance";
 import { fetchProgrammes } from "../lib/indexer";
 import { directoryHref } from "../lib/programmeView";
 import { formatAmount, percentOf } from "../lib/amount";
 import { formatFigure, isSampleProgrammeId, programmeRouteState } from "../lib/programmeView";
 import { registryVerificationCopy } from "../lib/registryVerification";
-import { FIXTURE_ASSET_CODE, FIXTURE_PROGRAMMES, chainFor } from "../fixtures/programmes";
+import { FIXTURE_PROGRAMMES, chainFor } from "../fixtures/programmes";
 import { readFeeSwept, readNothingToSweep } from "../lib/sweepActions";
 import { fetchTokenName, parseTokenName } from "../lib/token";
 import { isRpcFailure } from "../lib/rpcHealth";
@@ -82,8 +83,6 @@ const timelineSteps: TimelineStep[] = [
   },
 ];
 
-/** The unit every amount on this page is labelled with. */
-const ASSET_LABEL = "XLM";
 const formatAddress = (address: string) =>
   `${address.slice(0, 8)}...${address.slice(-8)}`;
 
@@ -190,6 +189,8 @@ const ProgrammeDetailBody = ({ programmeId, programme, isDefault, isRegistered }
   // off and the page is filled from the fixture set instead, tagged Sample
   // data. This is decided before the reads so their `enabled` flags can use it.
   const isSample = isSampleProgrammeId(programmeId);
+  // Empty while the token name is loading: a figure with no unit beats a wrong one.
+  const asset = useProgrammeAsset(programmeId) ?? "";
 
   const config = useContractResult(() => programme.get_config(), [programme], {
     enabled: !isSample,
@@ -484,9 +485,6 @@ const ProgrammeDetailBody = ({ programmeId, programme, isDefault, isRegistered }
         })
       : [];
   }, [configData, nowMs]);
-
-  // Sample programmes pay in the sample asset; real ones in XLM for now.
-  const asset = isSample ? FIXTURE_ASSET_CODE : ASSET_LABEL;
 
   // Expected balance held by the programme contract, derived from its counters.
   const feeSweptKnown = !feeSweepOpen ? false : feeSwept.data;
