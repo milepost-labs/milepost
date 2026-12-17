@@ -6,6 +6,7 @@ import {
   tryParseAmount,
   percentOf,
   STROOPS_PER_UNIT,
+  MAX_AMOUNT,
 } from './amount';
 
 describe('formatAmount', () => {
@@ -98,6 +99,16 @@ describe('parseAmount', () => {
     expect(() => parseAmount('1.2.3')).toThrow();
     expect(() => parseAmount('-1')).toThrow();
     expect(() => parseAmount('0')).toThrow(/greater than zero/);
+  });
+
+  it('accepts the i128 maximum and refuses one stroop more', () => {
+    // 2^127 − 1 is the largest amount the contracts can hold.
+    expect(parseAmount('17014118346046923173168730371588.4105727')).toBe(MAX_AMOUNT);
+    expect(() => parseAmount('17014118346046923173168730371588.4105728')).toThrow(/too large/);
+  });
+
+  it('says an oversized amount is too large, not that it is malformed', () => {
+    expect(() => parseAmount('99999999999999999999999999999999999999999999')).toThrow(/too large/i);
   });
 });
 
