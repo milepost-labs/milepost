@@ -237,7 +237,7 @@ function ContributionItem({
 
       {card.chain && (
         <div className="fund-card__money">
-          <MoneyRow chain={card.chain} count={40} />
+          <MoneyRow chain={card.chain} count={40} asset={card.asset} />
         </div>
       )}
 
