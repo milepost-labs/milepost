@@ -16,6 +16,7 @@ import { PartialRefundSheet } from './PartialRefundSheet';
 import { TxSheet } from '../state/TxSheet';
 import { Button, CopyButton, PhaseBadge, SampleTag, TxExplorerLink } from '../ui';
 import { restoreFromAssembled } from '../../lib/restore';
+import { isFailure } from '../../lib/errors';
 
 export interface ContributionListProps {
   cards: ContributionCard[];
@@ -94,9 +95,14 @@ function RefundSheet({
     if (open && tx.phase === 'idle' && !tx.result) prepareRefund();
   }, [open, tx.phase, tx.result, prepareRefund]);
 
+  // Same failure rule as `TxSheet`: `useTransaction` returns to idle, not
+  // error, for some failures (e.g. a declined signature), so gating on the
+  // error alone (rather than `tx.phase === 'error'`) is what catches those too.
   useEffect(() => {
-    if (tx.phase === 'error' && tx.error) announce(`Refund didn't go through. ${tx.error.message}`, 'alert');
-  }, [announce, tx.error, tx.phase]);
+    if (tx.error && !tx.busy) {
+      announce(`Refund didn't go through. ${tx.error.message}`, isFailure(tx.error) ? 'alert' : 'status');
+    }
+  }, [announce, tx.error, tx.busy]);
 
   const close = () => {
     if (tx.busy) return;
