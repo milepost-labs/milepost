@@ -9,6 +9,7 @@ import { useIndexedList, useProgrammeChainReads, useRegistryProgrammes } from '.
 import { useProgrammeAsset, useProgrammeAssets } from '../hooks/useProgrammeAsset';
 import { useWallet } from '../context/useWallet';
 import { useAnnouncer } from '../context/useAnnouncer';
+import { usePageTitle } from '../hooks/usePageTitle';
 import { useProgrammeMetadata } from '../hooks/useProgrammeMetadata';
 import { VERTICALS } from '../lib/metadata';
 import { fetchMeta, fetchProgrammes, indexMismatch, isStale } from '../lib/indexer';
@@ -64,6 +65,7 @@ const PAGE_SIZE = 24;
  * linked and survives a reload.
  */
 export const ProgrammeDirectory = () => {
+  usePageTitle('Programmes');
   const [params, setParams] = useSearchParams();
   const query = params.get('q') ?? '';
   const phase = asPhase(params.get('phase'));

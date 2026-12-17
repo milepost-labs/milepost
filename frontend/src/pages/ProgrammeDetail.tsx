@@ -18,6 +18,7 @@ import { DescriptionBand, MetadataPanel } from "../components/programme/Programm
 import { useProgrammeMetadata } from "../hooks/useProgrammeMetadata";
 import { AddToCalendar, AddressChip, Badge, Card, Deadline, List, ListRow, Notice, PageHead, SampleTag, StatTile } from "../components/ui";
 import { useSoroban } from "../context/useSoroban";
+import { usePageTitle } from "../hooks/usePageTitle";
 import { useContractRead, useContractResult, useIndexedList, useProgramme, useProgrammePaused, type ContractRead } from "../hooks";
 import { useContractTokenBalance } from "../hooks/useProgrammeBalance";
 import { useLedgerCloseTime } from "../hooks/useLedgerCloseTime";
@@ -440,6 +441,7 @@ const ProgrammeDetailBody = ({ programmeId, programme, isDefault, isRegistered }
   const displayName = isSample
     ? (sampleEntry?.name ?? "Programme detail")
     : (indexEntry?.name ?? "Programme detail");
+  usePageTitle(displayName);
   const createdLedger = isSample
     ? (sampleEntry?.createdLedger ?? null)
     : (indexEntry?.createdLedger ?? null);
@@ -952,6 +954,8 @@ const ProgrammeDetailBody = ({ programmeId, programme, isDefault, isRegistered }
 const ProgrammeAddressGate = ({ programmeId, programme, isDefault }: Omit<ProgrammeDetailBodyProps, "isRegistered">) => {
   const { registry } = useSoroban();
   const location = useLocation();
+  // Neutral title until the body knows the programme's name (set below).
+  usePageTitle('Programme');
 
   // A sample has no contract to ask about: it goes straight to the body, which
   // fills it from the sample data.

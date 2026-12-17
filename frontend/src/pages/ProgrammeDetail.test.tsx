@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { Buffer } from 'buffer';
 import { ProgrammeDetail } from './ProgrammeDetail';
@@ -252,6 +252,26 @@ describe('ProgrammeDetail — a deployed programme', () => {
     expect(await screen.findByLabelText('Document address')).toBeTruthy();
     // Renders the whole page with every read; slow on a loaded CI runner.
   }, 20_000);
+
+  it('titles the browser tab with the programme name once it is read', async () => {
+    indexed = [{ id: REAL_ID, name: 'Riverside horticulture grants', creator: null, createdLedger: 4811204 }];
+    renderProgramme(`/programme/${REAL_ID}`);
+
+    await screen.findByRole('heading', { name: 'Riverside horticulture grants' });
+    await waitFor(() => expect(document.title).toBe('Riverside horticulture grants · Milepost'));
+  });
+
+  it('uses a neutral tab title while the programme is still being checked', async () => {
+    let answer!: (value: { result: boolean }) => void;
+    registry.is_programme.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+    renderProgramme(`/programme/${REAL_ID}`);
+
+    await screen.findByText('Checking this address');
+    expect(document.title).toBe('Programme · Milepost');
+
+    answer({ result: true });
+    await moneyReady();
+  });
 
   it('offers no calendar for a sample programme, whose dates are made up', async () => {
     renderProgramme(`/programme/${FIXTURE_PROGRAMMES[0].id}`);
