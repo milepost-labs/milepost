@@ -11,6 +11,7 @@ import { explain } from '../../lib/errors';
 import { looksLikeAddress, truncateAddress } from '../../lib/format';
 import { formatIn } from '../../lib/funding';
 import { validateAmount } from '../../lib/amount';
+import { awardFromVotes } from '../../lib/awardRule';
 import { shortId } from '../../lib/programmeView';
 import { useProgrammeAsset } from '../../hooks/useProgrammeAsset';
 import { isProgrammeContractId } from '../../lib/registryVerification';
@@ -29,6 +30,8 @@ interface VoteRowProps {
   applicant: ApplicantFixture;
   /** Why voting is unavailable for the whole programme, or null. */
   gate: string | null;
+  /** Votes needed before `finalize` can run; 0 while unread. */
+  quorum: number;
 }
 
 /**
@@ -36,7 +39,7 @@ interface VoteRowProps {
  * reviewer's amount. The vote goes out in a sheet like every other write.
  * The contract keeps one vote per reviewer, so voting again replaces it.
  */
-function VoteRow({ programmeId, applicant, gate }: VoteRowProps) {
+function VoteRow({ programmeId, applicant, gate, quorum }: VoteRowProps) {
   const { address } = useWallet();
   const { programmeAt } = useSoroban();
   const announce = useAnnouncer();
@@ -112,6 +115,17 @@ function VoteRow({ programmeId, applicant, gate }: VoteRowProps) {
     status = `Asked for ${formatIn(application.requested, asset)} · ${votes} ${votes === 1 ? 'vote' : 'votes'} in`;
   }
 
+  // What the award is with the votes so far, and with the reviewer's own
+  // vote (if entered) added — using the one copy of the rule, never
+  // re-implemented here.
+  const soFar = quorum > 0 && application ? awardFromVotes(application.votes, quorum) : null;
+  const parsedPreview = quorum > 0 && application ? validateAmount(amount, { asset }) : null;
+  const withYours =
+    parsedPreview?.ok && application
+      ? awardFromVotes([...application.votes, parsedPreview.value], quorum)
+      : null;
+  const moreNeeded = quorum > 0 && application ? Math.max(0, quorum - application.votes.length) : 0;
+
   return (
     <li className="vote-row">
       <div className="vote-row__who">
@@ -158,6 +172,18 @@ function VoteRow({ programmeId, applicant, gate }: VoteRowProps) {
             Vote
           </Button>
         </>
+      )}
+      {!readError && application && !closed && quorum > 0 && (
+        <p className="vote-row__preview">
+          {soFar !== null
+            ? <>Award so far: <span className="numeric">{formatIn(soFar, asset)}</span></>
+            : <>{moreNeeded} more {moreNeeded === 1 ? 'vote' : 'votes'} needed for quorum.</>}
+          {withYours !== null && (
+            <>
+              {' '}With yours: <span className="numeric">{formatIn(withYours, asset)}</span>.
+            </>
+          )}
+        </p>
       )}
       {inputError && (
         <p id={errorId} className="vote-row__invalid" role="alert">
@@ -238,6 +264,10 @@ export function ReviewerVotes({ reviewerOf, allProgrammes, initialProgrammeId }:
     { contract: 'program', enabled: Boolean(address) && Boolean(programmeId) },
   );
   const phaseRead = useContractResult(() => programme.get_phase(), [programme], {
+    contract: 'program',
+    enabled: Boolean(programmeId),
+  });
+  const configRead = useContractResult(() => programme.get_config(), [programme], {
     contract: 'program',
     enabled: Boolean(programmeId),
   });
@@ -359,7 +389,7 @@ export function ReviewerVotes({ reviewerOf, allProgrammes, initialProgrammeId }:
       {applicants.length > 0 && (
         <ul className="vote-rows" aria-label="Applicants">
           {applicants.map((a) => (
-            <VoteRow key={`${programmeId}:${a.address}`} programmeId={programmeId} applicant={a} gate={gate} />
+            <VoteRow key={`${programmeId}:${a.address}`} programmeId={programmeId} applicant={a} gate={gate} quorum={configRead.data?.quorum ?? 0} />
           ))}
         </ul>
       )}
