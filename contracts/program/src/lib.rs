@@ -2004,6 +2004,16 @@ impl Programme {
             .ok_or(Error::ApplicationNotFound)
     }
 
+    /// The amount this reviewer currently has recorded for this applicant.
+    ///
+    /// Applications keep amounts sorted for award calculation, not reviewer
+    /// identities, so this is the authoritative read for a reviewer's own vote.
+    pub fn get_vote(env: Env, applicant: Address, reviewer: Address) -> Option<i128> {
+        env.storage()
+            .persistent()
+            .get(&Key::Voted(applicant, reviewer))
+    }
+
     pub fn get_award(env: Env, recipient: Address) -> Result<Award, Error> {
         env.storage()
             .persistent()

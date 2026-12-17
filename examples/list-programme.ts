@@ -5,15 +5,14 @@
  * No funded keys needed — read-only against testnet.
  */
 
-import { Client as RegistryClient, networks } from "@milepost/registry";
-
-const { contractId, networkPassphrase } = networks.testnet;
+import { Client as RegistryClient } from "@milepost/registry";
+import { network } from "./network.js";
 
 async function main() {
   const client = new RegistryClient({
-    contractId,
-    networkPassphrase,
-    rpcUrl: "https://soroban-testnet.stellar.org",
+    contractId: network.contracts.registry,
+    networkPassphrase: network.passphrase,
+    rpcUrl: network.rpcUrl,
   });
 
   // Read the registry config

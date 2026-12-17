@@ -820,6 +820,24 @@ fn a_reviewer_votes_once_per_applicant() {
 }
 
 #[test]
+fn get_vote_returns_the_reviewer_vote_and_its_amendment() {
+    let f = setup(2, 3);
+    let applicant = Address::generate(&f.env);
+    let reviewer = f.reviewers.get(0).unwrap();
+    f.client.apply(&applicant, &5_000, &hash(&f.env, 1));
+    to_review(&f);
+
+    assert_eq!(f.client.get_vote(&applicant, &reviewer), None);
+
+    f.client.review(&reviewer, &applicant, &3_000);
+    assert_eq!(f.client.get_vote(&applicant, &reviewer), Some(3_000));
+
+    f.client.review(&reviewer, &applicant, &4_000);
+    assert_eq!(f.client.get_vote(&applicant, &reviewer), Some(4_000));
+    assert_eq!(f.client.get_application(&applicant).votes.len(), 1);
+}
+
+#[test]
 fn votes_are_kept_sorted_regardless_of_arrival_order() {
     let f = setup(3, 3);
     let applicant = Address::generate(&f.env);

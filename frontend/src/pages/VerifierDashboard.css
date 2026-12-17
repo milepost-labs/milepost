@@ -338,7 +338,7 @@
 
 .vote-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 10rem auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-4) 0;
@@ -365,6 +365,18 @@
 .vote-row__amount input {
   width: 100%;
   min-width: 0;
+}
+
+.vote-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.vote-sheet > p {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--ink-muted);
 }
 
 .vote-row__error,

@@ -8,8 +8,7 @@
  */
 
 import { Client as ProgramClient } from "@milepost/program";
-
-const networkPassphrase = "Test SDF Network ; September 2015";
+import { network } from "./network.js";
 
 async function main() {
   const contractId = process.argv[2];
@@ -22,8 +21,8 @@ async function main() {
 
   const client = new ProgramClient({
     contractId,
-    networkPassphrase,
-    rpcUrl: "https://soroban-testnet.stellar.org",
+    networkPassphrase: network.passphrase,
+    rpcUrl: network.rpcUrl,
   });
 
   try {
