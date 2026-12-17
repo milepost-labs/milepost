@@ -15,23 +15,36 @@ import { prefersReducedMotion, useInView } from './motion';
 export function Sectors() {
   const [index, setIndex] = useState(0);
   const [auto, setAuto] = useState(() => !prefersReducedMotion());
+  const [paused, setPaused] = useState(false);
+  const [hovered, setHovered] = useState(false);
   const sentenceRef = useRef<HTMLParagraphElement>(null);
   const inView = useInView(sentenceRef, 0.3);
   const sector = SECTORS[index];
 
   useEffect(() => {
-    if (!auto || !inView) return;
+    if (!auto || !inView || paused || hovered) return;
     const id = setInterval(() => setIndex((current) => (current + 1) % SECTORS.length), 2800);
     return () => clearInterval(id);
-  }, [auto, inView]);
+  }, [auto, inView, paused, hovered]);
 
   const choose = (next: number) => {
     setAuto(false);
     setIndex(next);
   };
 
+  const togglePause = () => {
+    setPaused(!paused);
+  };
+
+  const isAnimating = auto && !paused && !hovered;
+
   return (
-    <section className="lp-section lp-sectors" aria-labelledby="lp-sectors-title">
+    <section
+      className="lp-section lp-sectors"
+      aria-labelledby="lp-sectors-title"
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+    >
       <div className="lp-wrap">
         <p className="lp-eyebrow" data-reveal>
           It's not about education
@@ -39,21 +52,41 @@ export function Sectors() {
         <h2 id="lp-sectors-title" className="visually-hidden">
           One system, many sectors
         </h2>
-        <p className="lp-sentence" ref={sentenceRef} aria-live={auto ? 'off' : 'polite'} data-reveal="1">
-          {/* Keyed by sector so each slot fades in afresh. */}
-          <span className="lp-slot" key={`v${index}`}>
-            {sector.verifier}
-          </span>{' '}
-          confirms{' '}
-          <span className="lp-slot lp-slot--2" key={`c${index}`}>
-            {sector.confirms}
-          </span>
-          , and{' '}
-          <span className="lp-slot lp-slot--3" key={`p${index}`}>
-            {sector.paid}
-          </span>{' '}
-          gets paid.
-        </p>
+        <div
+          className="lp-sentence-container"
+          role="region"
+          aria-label="Rotating sector description"
+          aria-live={auto ? 'off' : 'polite'}
+        >
+          <p className="lp-sentence" ref={sentenceRef} data-reveal="1">
+            {/* Keyed by sector so each slot fades in afresh. */}
+            <span className="lp-slot" key={`v${index}`}>
+              {sector.verifier}
+            </span>{' '}
+            confirms{' '}
+            <span className="lp-slot lp-slot--2" key={`c${index}`}>
+              {sector.confirms}
+            </span>
+            , and{' '}
+            <span className="lp-slot lp-slot--3" key={`p${index}`}>
+              {sector.paid}
+            </span>{' '}
+            gets paid.
+          </p>
+          {auto && !prefersReducedMotion() && (
+            <button
+              onClick={togglePause}
+              className="lp-pause-button"
+              aria-label={paused ? 'Resume rotating sector description' : 'Pause rotating sector description'}
+              aria-pressed={paused}
+              title={paused ? 'Resume' : 'Pause'}
+            >
+              <span className="lp-pause-icon" aria-hidden="true">
+                {paused ? '▶' : '⏸'}
+              </span>
+            </button>
+          )}
+        </div>
         <div className="lp-sector-pills" role="group" aria-label="Choose a sector" data-reveal="2">
           {SECTORS.map((item, i) => (
             <button key={item.pill} type="button" aria-pressed={i === index} onClick={() => choose(i)}>

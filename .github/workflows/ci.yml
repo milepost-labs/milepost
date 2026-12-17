@@ -86,8 +86,16 @@ jobs:
       - name: Clippy
         run: cargo clippy --all-targets --all-features -- -D warnings
 
-      - name: Test
-        run: cargo test --all-features
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2
+        with:
+          tool: cargo-nextest
+
+      - name: Test (excluding property tests)
+        run: cargo nextest run --all-features --group unit-tests
+
+      - name: Property tests
+        run: cargo nextest run --all-features --group property-tests
 
       - name: Report contract sizes
         run: |
