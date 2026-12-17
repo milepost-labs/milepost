@@ -63,6 +63,21 @@ jobs:
       - name: Validate contract documentation
         run: ./scripts/check-docs.sh
 
+      # A tag can be moved to other code; a commit SHA cannot. Fails on any
+      # `uses:` in .github/workflows that does not name a full SHA.
+      - name: Check every action is pinned to a commit
+        run: |
+          python3 scripts/check-pinned-actions.test.py
+          python3 scripts/check-pinned-actions.py
+
+      # Integrators read docs/events.md to decode events. Fails when a
+      # #[contractevent] struct has no heading there, or a heading names an
+      # event no contract publishes.
+      - name: Check docs/events.md lists every contract event
+        run: |
+          python3 scripts/check-events-docs.test.py
+          python3 scripts/check-events-docs.py
+
       # An error variant no test asserts is a guard nobody would notice
       # removing. Unreachable variants are allowlisted with a reason in
       # scripts/untested-errors-allowlist.txt; stale entries fail too.
@@ -172,6 +187,7 @@ jobs:
           cache-dependency-path: "**/package-lock.json"
 
       - name: Build bindings and install them into both consumers
+        id: bindings
         run: ./scripts/frontend-with-local-bindings.sh frontend milepost-indexer
 
       # Nothing else inspects what `npm publish` would actually upload. A
@@ -240,7 +256,12 @@ jobs:
       #
       # Run without `set -e` so the report still reaches the job summary when
       # the gate fails; that is exactly when someone needs to read it.
+      #
+      # Needs only the installed bindings, so it still runs when an earlier
+      # step (the build's typecheck, lint) has failed. The job fails either way,
+      # but a PR with a type error still shows its test results.
       - name: Test the app against local bindings, with coverage
+        if: ${{ !cancelled() && steps.bindings.outcome == 'success' }}
         run: |
           set +e
           npm run test:coverage --prefix frontend

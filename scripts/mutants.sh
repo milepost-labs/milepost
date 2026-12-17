@@ -107,6 +107,10 @@ if missed:
 # hang is worth knowing about: it can also be a test that is merely slow.
 if timeouts:
     lines += by_function(timeouts, "Mutants that timed out")
+# Listed so a run over the unviable threshold says which mutants to look at;
+# the build log for each is in mutants.out/log/.
+if unviable:
+    lines += by_function(unviable, "Unviable mutants (did not compile)")
 
 text = "\n".join(lines) + "\n"
 print(text)

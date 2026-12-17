@@ -4,17 +4,24 @@ Every event emitted by the five Milepost contracts, with the call that emits it,
 
 Events are `#[contractevent]` structs in Soroban. Each field arrives in `event.data` under its Rust name.
 
+Each heading is the struct's name in the contract's `src/lib.rs`. CI runs
+`python3 scripts/check-events-docs.py`, which fails when a contract publishes an
+event with no heading here, or a heading names an event no contract publishes.
+
 ---
 
 ## Registry Events
 
 ### `ProgrammeCreated`
 - **Emitted by:** `create()`
-- **Topics:** `["created", programme: Address, creator: Address]`
-- **Data:** `name: String`
+- **Topics:** `["created"]`
+- **Fields:**
+  - `admin: Address` — deployer address
+  - `treasury: Address` — treasury address
+  - `fee_bps: u32` — protocol fee in basis points
 
 ### `ConfigChanged`
-- **Emitted by:** `__constructor()`, `retune()`, `set_programme_wasm()`
+- **Emitted by:** `set_treasury()`, `set_fee_bps()`
 - **Topics:** `["config"]`
 - **Data:** `config: Config` (`admin`, `treasury`, `fee_bps`, `programme_wasm`, `attest`, `record`, `policy`)
 
@@ -66,7 +73,7 @@ Events are `#[contractevent]` structs in Soroban. Each field arrives in `event.d
   - `amount: i128`
   - `mode: u32` — 0=Direct, 1=Allocated, 2=Restricted
 
-### `TrancheReleased`
+### `Released`
 - **Emitted by:** `release()`
 - **Topics:** `["released"]`
 - **Fields:**
@@ -75,7 +82,7 @@ Events are `#[contractevent]` structs in Soroban. Each field arrives in `event.d
   - `tranche_id: u64`
   - `amount: i128`
 
-### `BatchReleased`
+### `ReleasedBatch`
 - **Emitted by:** `release()` (batch mode)
 - **Topics:** `["released_batch"]`
 - **Fields:**
@@ -90,7 +97,7 @@ Events are `#[contractevent]` structs in Soroban. Each field arrives in `event.d
   - `programme_id: u64`
   - `new_deadline: u64`
 
-### `FeeDeducted`
+### `FeeSwept`
 - **Emitted by:** `contribute()`
 - **Topics:** `["fee"]`
 - **Fields:**
@@ -105,13 +112,13 @@ Events are `#[contractevent]` structs in Soroban. Each field arrives in `event.d
   - `contributor: Address`
   - `amount: i128`
 
-### `PayeeRegistered`
+### `PayeeChanged`
 - **Emitted by:** payee registration
 - **Topics:** `["payee"]`
 - **Fields:**
   - `payee: Address`
 
-### `Allocated`
+### `AllocationChanged`
 - **Emitted by:** `spend()` (Allocated mode)
 - **Topics:** `["allocd"]`
 - **Fields:**
@@ -121,7 +128,7 @@ Events are `#[contractevent]` structs in Soroban. Each field arrives in `event.d
   - `payee: Address`
   - `amount: i128`
 
-### `DirectPayment`
+### `Directed`
 - **Emitted by:** `spend()` (Direct mode)
 - **Topics:** `["directd"]`
 - **Fields:**
@@ -130,7 +137,7 @@ Events are `#[contractevent]` structs in Soroban. Each field arrives in `event.d
   - `payee: Address`
   - `amount: i128`
 
-### `Swept`
+### `UnclaimedSwept`
 - **Emitted by:** `sweep()`
 - **Topics:** `["swept"]`
 - **Fields:**
@@ -144,20 +151,20 @@ Events are `#[contractevent]` structs in Soroban. Each field arrives in `event.d
   - `programme_id: u64`
   - `verifier: Address`
 
-### `Cancelled`
+### `ProgrammeCancelled`
 - **Emitted by:** `cancel()`
 - **Topics:** `["cancelled"]`
 - **Fields:**
   - `programme_id: u64`
 
 ### `ProgrammeCreated`
-- **Emitted by:** `deploy_programme()` (Registry)
+- **Emitted by:** `__constructor()`, once, when the programme is deployed
 - **Topics:** `["created"]`
 - **Fields:**
   - `programme_id: u64`
   - `creator: Address`
 
-### `AwardKept`
+### `KeptAlive`
 - **Emitted by:** award keep/release logic
 - **Topics:** `["kept"]`
 - **Fields:**
@@ -172,7 +179,7 @@ Events are `#[contractevent]` structs in Soroban. Each field arrives in `event.d
 - **Emitted by:** `unpause()`
 - **Topics:** `["unpaused"]`
 
-### `Withdrawn`
+### `ApplicationWithdrawn`
 - **Emitted by:** fund withdrawal
 - **Topics:** `["withdrawn"]`
 - **Fields:**
@@ -203,9 +210,13 @@ Events are `#[contractevent]` structs in Soroban. Each field arrives in `event.d
 ## Record Events
 
 ### `Credited`
-- **Emitted by:** `credit()`
-- **Topics:** `["credit", subject: Address, programme: Address]`
-- **Data:** `standing: Standing`
+- **Emitted by:** `write_standing()`
+- **Topics:** `["credit"]`
+- **Fields:**
+  - `recipient: Address`
+  - `programme_id: u64`
+  - `key: Symbol`
+  - `value: i128`
 
 ### `WriterChanged`
 - **Emitted by:** `authorize()`, `revoke()`
@@ -221,20 +232,20 @@ Events are `#[contractevent]` structs in Soroban. Each field arrives in `event.d
 
 ## Policy Spend Events
 
-### `PolicyConfigured`
+### `Configured`
 - **Emitted by:** `configure()`
 - **Topics:** `["configd"]`
 - **Fields:**
   - `asset: Address`
   - `cap: i128`
 
-### `PayeeAdded`
+### `PayeeChanged`
 - **Emitted by:** `add_payee()`
 - **Topics:** `["payee"]`
 - **Fields:**
   - `payee: Address`
 
-### `PolicySpend`
+### `Spent`
 - **Emitted by:** `spend()`
 - **Topics:** `["spent"]`
 - **Fields:**

@@ -84,7 +84,15 @@ An event rename is the case to watch: the app may not touch the event at all,
 while the indexer stops decoding it and quietly publishes shorter lists. Its
 tests decode events through the bindings' own specs, so they fail on it.
 
-CI does the same on every PR, in the `bindings` job.
+CI does the same on every PR, in the `bindings` job. The app's tests run there
+even when the build's typecheck (or lint) fails, as long as the bindings
+installed, so a PR with a type error still shows which tests pass. The job
+still fails. To run just the tests the way CI does, after the bindings script:
+
+```bash
+npm run test:coverage --prefix frontend   # what CI runs, with the coverage floors
+npm test --prefix frontend                # the same tests, without coverage
+```
 
 The same job also installs the packages the way an integrator would. If you
 change anything in `packages/*/package.json` (`exports`, `typings`, `type`,
@@ -387,6 +395,10 @@ Two things the script does that a bare `cargo mutants` does not:
   mutants it is meant to exclude, and the script fails when a pattern matches a
   different number: a new comparison with the same operator in that function is
   a real mutant, and must not be excluded without someone reading it.
+- **It lists unviable mutants.** A mutant that does not compile tests nothing,
+  so the report lists each one by function, and the run fails when more than 5%
+  are unviable. See [Mutants that do not compile](docs/testing-guide.md#mutants-that-do-not-compile)
+  for the causes already handled in `.cargo/mutants.toml`.
 
 ---
 
@@ -418,6 +430,23 @@ it. Add the entry to `deny.toml` in that PR, and say why in the description.
 
 * **Code comments:** Only add a comment when the *why* is non-obvious — a hidden constraint, a subtle invariant, or a workaround for a specific bug. Do not comment on what the code does; well-named identifiers already do that.
 * **Contract interface changes:** Any change that touches the contract state or upgrade flow must be explicitly documented. Breaking changes require an explicit version bump and testnet verification before the PR can be merged.
+
+### Events reference
+
+[`docs/events.md`](docs/events.md) has a `###` heading for every
+`#[contractevent]` struct in `contracts/*/src/lib.rs`, named exactly as the
+struct, under its contract's `## ... Events` section. The `check` job fails on
+an event with no heading and on a heading for an event no contract publishes.
+Field lists are not checked. When you add, rename or remove an event, update
+the heading in the same PR, then run:
+
+```bash
+python3 scripts/check-events-docs.py        # the check CI runs
+python3 scripts/check-events-docs.test.py   # its own tests
+```
+
+A new contract that publishes events also needs its section added to
+`SECTIONS` in the script.
 
 ---
 
@@ -455,8 +484,8 @@ workflow uses `pull_request_target`, or if a file contains hidden Unicode. If
 your dependency is legitimately blocked, say why in the PR. A maintainer
 records the exception, with its reason, in `.github/malware-check-allowlist.json`.
 
-**Pinned actions.** Every `uses:` in `ci.yml`, `mutants.yml` and `smoke-test.yml`
-names a full commit SHA, with the version in a trailing comment, for example
+**Pinned actions.** Every `uses:` in `.github/workflows/` names a full commit
+SHA, with the version in a trailing comment, for example
 `uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7`. A moved
 tag cannot change the code that runs with the repository's token. To pin a new
 action, resolve the tag to its commit, then put that SHA and the tag in the
@@ -469,8 +498,16 @@ git ls-remote https://github.com/OWNER/ACTION refs/tags/vX refs/tags/vX^{}
 An annotated tag lists a second `^{}` line; use that commit, not the tag object.
 `dtolnay/rust-toolchain` has no version tag, so it is pinned to the commit its
 `stable` branch points at, and is the one pin Dependabot cannot bump. Dependabot
-(`.github/dependabot.yml`) proposes updates for the rest. `release.yml` is
-maintainer-owned and not pinned here.
+(`.github/dependabot.yml`) proposes updates for the rest.
+
+The `check` job fails if any `uses:` in `.github/workflows/` is not pinned to a
+full SHA (local `./` actions and `docker://` images are skipped;
+`frontend/.github/` is not read by GitHub and is not checked). Run it locally:
+
+```bash
+python3 scripts/check-pinned-actions.py        # the check CI runs
+python3 scripts/check-pinned-actions.test.py   # its own tests
+```
 
 **Workflow permissions.** `ci.yml`, `mutants.yml` and `smoke-test.yml` start with
 `permissions: contents: read`, so a job cannot write to the repository, comment

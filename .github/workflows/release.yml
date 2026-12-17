@@ -22,17 +22,17 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           # git-cliff needs the full commit history (and prior tags) to build
           # the changelog for this release, not just the tagged commit.
           fetch-depth: 0
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable (branch, pinned at this commit)
         with:
           targets: wasm32v1-none
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
       # Same command CI runs on every PR, so a tag that reaches this workflow
       # builds the wasm the exact same way it was already verified to build.
@@ -52,7 +52,7 @@ jobs:
       # interface-breaking release is called out in the notes, not just in the
       # diff. `--latest` scopes the changelog to commits since the previous tag.
       - name: Generate changelog
-        uses: orhun/git-cliff-action@v4
+        uses: orhun/git-cliff-action@a9a95522b26fe6403f7bb24031f21fb573d0f5ff # v4
         id: changelog
         with:
           config: cliff.toml
@@ -64,7 +64,7 @@ jobs:
       # is published, and the GitHub Release is created last, so a failed publish
       # never leaves a public release with no packages behind it.
       - name: Setup Node for npm publish
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
           registry-url: 'https://registry.npmjs.org'
@@ -120,7 +120,7 @@ jobs:
           done
 
       - name: Create release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
         with:
           name: ${{ github.ref_name }}
           # A `-` in the tag (e.g. v0.1.0-rc.1) marks a pre-release.

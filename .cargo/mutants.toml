@@ -42,6 +42,14 @@ additional_cargo_test_args = ["--", "--skip", "proptests", "--skip", "_propertie
 # which hides whether a test caught the mutant. A genuine hang still ends here.
 minimum_test_timeout = 90
 
+# The tests check TTLs against expressions such as `BUMP_LEDGERS - 1`. A mutant
+# of `BUMP_LEDGERS = 90 * DAY_IN_LEDGERS` (`*` to `/` or `+`) makes those
+# subtractions overflow at compile time, and the deny-by-default
+# `arithmetic_overflow` lint stopped the test crate building, so the mutant was
+# reported unviable instead of being tested. Capping lints to warnings lets it
+# build, and the overflow then panics in the test, which catches it.
+cap_lints = true
+
 # Mutants that no test can catch because they do not change behaviour. Each entry
 # says why; anything not listed here that survives is a missing test.
 #
@@ -66,4 +74,15 @@ exclude_re = [
   # When the new deadline equals the current sweep deadline, both branches keep
   # the same value, so the mutant is behaviour-preserving and equivalent.
   'replace > with >= in Programme::extend_release_deadline$', # 1
+
+  # Mutants that cannot compile, so they test nothing. For a return type it has
+  # no rule for, cargo-mutants returns `Default::default()`. These types have
+  # no `Default`: the contract types below derive only what Soroban needs, and
+  # the SDK's `Address` and `BytesN<32>` cannot exist without an `Env`. Left in,
+  # they counted against the unviable share in scripts/mutants.sh. A new
+  # function returning one of these types adds to a count here; that is the
+  # expected change, not a real mutant.
+  '^contracts/.* -> Result<(Schema|Attestation|Policy|ProgrammeConfig|Phase|Application|Award|Standing|Config), \w+> with Ok\(Default::default\(\)\)$', # 17
+  '^contracts/.* -> Result<(Address|BytesN<32>), \w+> with Ok\(Default::default\(\)\)$', # 5
+  '^contracts/.* -> (Address|BytesN<32>) with Default::default\(\)$', # 3
 ]
