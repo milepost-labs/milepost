@@ -6,6 +6,10 @@ import { AwardsTab } from './AwardsTab';
 import { SorobanContext, type SorobanState } from '../../context/sorobanStore';
 import type { IndexedAward } from '../../lib/indexer';
 
+import { useProgrammeAsset } from '../../hooks/useProgrammeAsset';
+
+vi.mock('../../hooks/useProgrammeAsset', () => ({ useProgrammeAsset: vi.fn(() => 'USDC') }));
+
 const PROG_ID = 'CD6X33SKLUEMANS67ID3LJL572FFGERMMJCIFRW7P7EKZQLH35XT67C6';
 
 // Build N mock awards with distinct recipient addresses.
@@ -175,6 +179,14 @@ describe('Issue #440 - AwardsTab index-chain disagreement', () => {
     expect(screen.getByRole('cell', { name: '0 USDC' }).textContent).toBe('0');
   });
 
+  it('prevents exporting a guessed unit while the asset is unknown', async () => {
+    await vi.mocked(useProgrammeAsset).withImplementation(() => null, async () => {
+      renderTab();
+      const button = await screen.findByRole('button', { name: 'Download CSV' });
+      expect(button.hasAttribute('disabled')).toBe(true);
+    });
+  });
+
   it('neutralizes malicious formula characters in awards when downloading CSV', async () => {
     mockedAwards = [
       {
@@ -206,6 +218,8 @@ describe('Issue #440 - AwardsTab index-chain disagreement', () => {
     expect(revokeObjectURLSpy).toHaveBeenCalledWith('blob:http://localhost/mock-url');
     const [blob] = createObjectURLSpy.mock.calls[0] as [Blob];
     const text = await blob.text();
+    expect(text.split('\n')).toHaveLength(2);
+    expect(text).toContain(',USDC,');
     expect(text).toContain("'=SUM(1+1)");
     expect(text).toContain("'@EVIL_PAYEE");
     expect(text).not.toContain(',=SUM(1+1),');
@@ -315,7 +329,7 @@ describe('Issue #614 — AwardsTab pagination', () => {
     // A download was triggered.
     expect(downloads.length).toBe(1);
     // The filename uses the programme id prefix.
-    expect(downloads[0]).toMatch(/^awards-CD6X33SK/);
+    expect(downloads[0]).toMatch(/^awards-CD6X33SK.*-advisory-index-\d+\.csv$/);
   });
 
   describe('creator payee names beside addresses (Issue #632)', () => {

@@ -97,9 +97,10 @@ export function csvRow(fields: CsvCell[]): string {
  * so nothing is lost to rounding. Amounts are marked numeric; recipient,
  * payee, mode, and metadata remain text.
  */
-export function awardsToCsv(awards: IndexedAward[], indexedAt: string): string {
+export function awardsToCsv(awards: IndexedAward[], asset: string): string {
   const header = csvRow([
     'Recipient',
+    'Asset',
     'Granted (stroops)',
     'Granted (units)',
     'Released (stroops)',
@@ -114,6 +115,7 @@ export function awardsToCsv(awards: IndexedAward[], indexedAt: string): string {
   const rows = awards.map((award) =>
     csvRow([
       award.recipient,
+      asset,
       numericCell(award.granted),
       numericCell(stroopsToUnits(award.granted)),
       numericCell(award.released),
@@ -126,20 +128,7 @@ export function awardsToCsv(awards: IndexedAward[], indexedAt: string): string {
     ]),
   );
 
-  const notice = csvRow([
-    `From the advisory public index. Indexed at ${indexedAt}.`,
-    '',
-    '',
-    '',
-    '',
-    '',
-    '',
-    '',
-    '',
-    '',
-  ]);
-
-  return [header, notice, ...rows].join('\n');
+  return [header, ...rows].join('\n');
 }
 
 /**

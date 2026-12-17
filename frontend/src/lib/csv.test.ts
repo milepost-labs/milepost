@@ -108,26 +108,31 @@ describe('csvRow', () => {
 });
 
 describe('awardsToCsv', () => {
-  it('includes a header row and advisory notice', () => {
-    const csv = awardsToCsv(FIXTURE_AWARDS, '2026-09-15T12:00:00Z');
-    const lines = csv.split('\n');
-    expect(lines[0]).toContain('Recipient');
-    expect(lines[1]).toContain('advisory public index');
-    expect(lines[1]).toContain('2026-09-15T12:00:00Z');
+  it('writes exactly one row per recipient with the programme asset', () => {
+    const [header, ...rows] = awardsToCsv(FIXTURE_AWARDS, 'XLM').split('\n');
+    expect(header.split(',').slice(0, 2)).toEqual(['Recipient', 'Asset']);
+    expect(rows.map(row => row.split(',').slice(0, 2))).toEqual(
+      FIXTURE_AWARDS.map(award => [award.recipient, 'XLM']),
+    );
+    expect(awardsToCsv([], 'XLM')).toBe(header);
+  });
+
+  it('neutralises formula characters in the asset too', () => {
+    expect(awardsToCsv([FIXTURE_AWARDS[0]], '=1+1')).toContain(",'=1+1,");
   });
 
   it('exports both stroops and formatted units as numeric', () => {
-    const csv = awardsToCsv(FIXTURE_AWARDS, '2026-09-15T12:00:00Z');
+    const csv = awardsToCsv(FIXTURE_AWARDS, 'USDC');
     const lines = csv.split('\n');
-    const firstAward = lines[2];
+    const firstAward = lines[1];
     expect(firstAward).toContain('140000000000');
     expect(firstAward).toContain('14000');
   });
 
   it('handles awards with zero released', () => {
-    const csv = awardsToCsv(FIXTURE_AWARDS, '2026-09-15T12:00:00Z');
+    const csv = awardsToCsv(FIXTURE_AWARDS, 'USDC');
     const lines = csv.split('\n');
-    const zeroAward = lines[4];
+    const zeroAward = lines[3];
     expect(zeroAward).toContain('0');
   });
 
@@ -138,9 +143,9 @@ describe('awardsToCsv', () => {
         recipient: 'GTEST,COMMA',
       },
     ];
-    const csv = awardsToCsv(awards, '2026-09-15T12:00:00Z');
+    const csv = awardsToCsv(awards, 'USDC');
     const lines = csv.split('\n');
-    expect(lines[2]).toContain('"GTEST,COMMA"');
+    expect(lines[1]).toContain('"GTEST,COMMA"');
   });
 
   it('neutralizes malicious formula characters in recipient and payee fields', () => {
@@ -156,13 +161,13 @@ describe('awardsToCsv', () => {
         payee: '-MINUS_PAYEE',
       },
     ];
-    const csv = awardsToCsv(maliciousAwards, '2026-09-15T12:00:00Z');
+    const csv = awardsToCsv(maliciousAwards, 'USDC');
     const lines = csv.split('\n');
-    expect(lines[2]).not.toContain(',=1+1,');
-    expect(lines[2]).toContain("'=1+1");
-    expect(lines[2]).toContain("'@EVIL_PAYEE");
-    expect(lines[3]).toContain("'+CMD_INJECT");
-    expect(lines[3]).toContain("'-MINUS_PAYEE");
+    expect(lines[1]).not.toContain(',=1+1,');
+    expect(lines[1]).toContain("'=1+1");
+    expect(lines[1]).toContain("'@EVIL_PAYEE");
+    expect(lines[2]).toContain("'+CMD_INJECT");
+    expect(lines[2]).toContain("'-MINUS_PAYEE");
   });
 });
 
