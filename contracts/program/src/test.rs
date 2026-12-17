@@ -5198,3 +5198,10 @@ fn contribute_overflow_is_refused() {
     assert_eq!(res_total, Err(Ok(Error::Overflow)));
     assert_eq!(f.client.contributed_by(&donor2), 0);
 }
+
+#[test]
+fn unused_proof_is_not_reported_as_spent() {
+    let f = setup(2, 3);
+    let unused_proof = BytesN::from_array(&f.env, &[42u8; 32]);
+    assert!(!f.client.is_spent(&unused_proof));
+}
