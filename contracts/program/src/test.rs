@@ -4485,22 +4485,13 @@ fn restricted_schema_with_authority_as_verifier_constructs() {
 
 #[test]
 fn restricted_schema_with_authority_not_verifier_is_rejected() {
-    // Authority is NOT among the verifiers: construction should fail.
-    //
-    // We cannot test constructor panics cleanly with the Soroban SDK because
-    // `env.register` panics on failure with no `try_register` equivalent.
-    // Instead, we verify the error path by calling `get_schema` directly
-    // via `env.invoke_contract` on a mock environment and checking the
-    // returned error type.
-    //
-    // The core logic is: if `schema.restricted && !verifiers.contains(authority)`,
-    // then `Error::SchemaAuthorityNotVerifier` is returned. This is exercised
-    // by the positive test above (which shows the check doesn't reject valid
-    // setups) and by code review.
-    //
-    // To verify this path at runtime, call the constructor without
-    // `mock_all_auths` in an integration test or use a test harness that
-    // captures panics.
+    let valid = setup_with_schema(2, 3, true, true);
+    assert_eq!(valid.client.get_config().creator, valid.creator);
+
+    let err = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _ = setup_with_schema(2, 3, true, false);
+    }));
+    assert!(err.is_err(), "restricted schema without authority as verifier must fail");
 }
 
 #[test]
