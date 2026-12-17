@@ -31,7 +31,7 @@ import { isPhase, type Phase } from './phaseGate';
  * In-flight reads at once. Four keeps a directory page from ever having more
  * than four simulations pending on the testnet RPC, whatever the screen count.
  */
-const MAX_CONCURRENT = 4;
+export const MAX_CONCURRENT = 4;
 
 /** The settled promise cache, keyed per read. Failures are removed on arrival. */
 const settled = new Map<string, Promise<unknown>>();
