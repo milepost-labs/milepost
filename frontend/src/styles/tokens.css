@@ -55,8 +55,8 @@
   /* Fonts. Headlines are Bricolage Grotesque, UI and reading text Instrument
      Sans; numbers, addresses, ids and code are IBM Plex Mono so figures line
      up in columns. */
-  --font-display: 'Bricolage Grotesque', 'Instrument Sans', system-ui, sans-serif;
-  --font-sans: 'Instrument Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Bricolage Grotesque Variable', 'Instrument Sans Variable', system-ui, sans-serif;
+  --font-sans: 'Instrument Sans Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-ui: var(--font-sans);
   --font-numeric: 'IBM Plex Mono', ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, monospace;
   --font-mono: var(--font-numeric);

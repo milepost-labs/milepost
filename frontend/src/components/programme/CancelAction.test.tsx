@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { CancelAction } from './CancelAction';
 import type { CreatorContext } from './CreatorActions';
 import { shortId } from '../../lib/programmeView';
+import { expectFocusReturnedTo, focusAndClick } from '../../test/sheetAccessibility';
 
 const ID = 'CCOIACASOVO3ZQLXWWJFGZAU3Y545AGPXLBP4NYHYD77RDCBPXRVZ37C';
 
@@ -111,6 +112,18 @@ describe('CancelAction — when it is unavailable', () => {
 });
 
 describe('CancelAction — the write', () => {
+  it('returns keyboard focus to the row button when the sheet closes', async () => {
+    await renderAction(makeClient().client);
+    const opener = trigger();
+    focusAndClick(opener, fireEvent.click);
+    await screen.findByRole('button', { name: 'Sign and cancel programme' });
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expectFocusReturnedTo(opener);
+  });
+
   it('cancels, reports success and asks the page to re-read', async () => {
     const { client, signAndSend } = makeClient();
     const { onChanged } = await renderAction(client);

@@ -83,6 +83,18 @@ npm run test:a11y   # every route, light and dark
 The `accessibility` job in the repository's `.github/workflows/ci.yml` runs this
 on every pull request to `dev` and on pushes to `dev` and `main`.
 
+### Browser checks
+
+The `browser` job builds the signed-in and signed-out production bundles and
+serves them with the deployed headers. Along with the route, reflow, contrast
+and keyboard checks, it measures the landing page's LCP, CLS and total blocking
+time against the budgets in `tests/browser/performance.spec.ts`.
+
+```sh
+npm run build:browser
+npm run test:browser
+```
+
 The route check sees every page at rest, so each write sheet (contribute,
 release, batch release, partial refund, vote, attest, finalize, deploy) is also
 opened and walked through its steps (form, confirm, pending, done, failed, as
