@@ -37,6 +37,29 @@ label for it.
 Required fields MUST be present and non-empty. A document missing a required
 field is malformed and must not be treated as valid metadata.
 
+### Text and labels
+
+Text is shown beside addresses as the creator's claim, so it must say what it
+looks like it says. Every text field MUST NOT contain a Unicode format
+character (category `Cf`). That refuses bidirectional controls such as U+202E
+and the isolates U+2066–U+2069, zero-width characters such as U+200B and
+U+FEFF, and the soft hyphen U+00AD.
+
+The two exceptions are ZERO WIDTH NON-JOINER (U+200C) and ZERO WIDTH JOINER
+(U+200D), which are orthographically meaningful between two letters of the same
+Arabic or Indic script (Arabic, Bengali, Devanagari, Gujarati, Gurmukhi,
+Kannada, Malayalam, Oriya, Tamil, Telugu or Tibetan). Those are allowed only
+between such letters; anywhere else they are refused too.
+
+A `labels[].label` MUST NOT contain a valid Stellar StrKey account (`G…`) or
+contract (`C…`) address. A label is the creator's name for an address, not a
+second address: a reader could otherwise copy the label believing it is the
+address.
+
+The app and the Milepost store apply these rules when publishing and when
+reading a document, so a document that carries such characters is refused
+rather than displayed.
+
 ## Hashing method
 
 The hash is **SHA-256** over the document's UTF-8 JSON, serialized

@@ -23,7 +23,8 @@ import { searchAttestations } from '../../lib/attestationSearch';
 import { filterReleaseAttestations, type EligibleAttestation } from '../../lib/releaseAttestations';
 import { sampleSendable, SAMPLE_TX_DELAY_MS } from '../../lib/fundingTx';
 import { absoluteLink, REQUEST_NOTE_MAX, requestPath, type ReleaseReply } from '../../lib/verifyLinks';
-import { Button, CopyButton, DisabledReason, Field, Modal, ModePill, Notice, SampleTag, TextArea, TxExplorerLink } from '../ui';
+import { AddToCalendar, Button, CopyButton, DisabledReason, Field, Modal, ModePill, Notice, SampleTag, TextArea, TxExplorerLink } from '../ui';
+import { releaseDeadlineItems } from '../../lib/awardCalendar';
 import { TxDone, TxFailed, TxPending } from '../state/TxStatus';
 import { AllocatedSpending } from './AllocatedSpending';
 import { ReleaseBatchSheet } from './ReleaseBatchSheet';
@@ -344,7 +345,10 @@ function ReleaseSheet({
     onClose();
   };
 
-  const declined = tx.error !== null && tx.phase === 'idle';
+  // A failure is shown whenever there is an error and nothing in flight,
+  // the same rule `TxSheet` uses, because `useTransaction` returns to idle
+  // (not error) for answers like a declined signature.
+  const failed = tx.error !== null && !tx.busy && tx.phase !== 'success';
 
   return (
     <Modal open={open} onClose={close} title={`Release tranche ${tranche}`} eyebrow={award.programmeName} busy={tx.busy}>
@@ -377,7 +381,7 @@ function ReleaseSheet({
             </p>
           )}
         </TxDone>
-      ) : tx.phase === 'error' && tx.error ? (
+      ) : failed && tx.error ? (
         <TxFailed title="Tranche not released" explained={tx.error} onRetry={() => void release()} />
       ) : tx.busy ? (
         <TxPending title={`Releasing tranche ${tranche}`} phase={tx.phase} />
@@ -460,11 +464,6 @@ function ReleaseSheet({
             <p className="award-card__release-intro">
               A sample programme has no contract, so this release stands in for the real one.
             </p>
-          )}
-          {declined && tx.error && (
-            <Notice tone="info">
-              {tx.error.message} {tx.error.action}
-            </Notice>
           )}
           {isReal && proofRead.error !== null && !proofProblem && !proofChecking && (
             <Notice tone="info">
@@ -606,6 +605,18 @@ export function AwardCard({ award: initialAward, reply = null, sampleDelayMs = S
   const { tranches, tranchesReleased } = liveAward;
   const trancheBase = tranches > 0 ? granted / BigInt(tranches) : 0n;
   const allReleased = tranchesReleased >= tranches;
+  const { programmeAt } = useSoroban();
+  const [cardNowMs] = useState(() => Date.now());
+  const deadlineRead = useContractResult(
+    () => programmeAt(initialAward.programmeId).get_config(),
+    [initialAward.programmeId],
+    { enabled: isReal && !allReleased },
+  );
+  const calendarItems = releaseDeadlineItems(
+    initialAward.programmeId,
+    deadlineRead.data?.release_deadline,
+    tranches - tranchesReleased,
+  );
 
   const signs = useMemo(
     () =>
@@ -675,6 +686,14 @@ export function AwardCard({ award: initialAward, reply = null, sampleDelayMs = S
             >
               View this award&apos;s detail →
             </Link>
+          )}
+          {isReal && calendarItems.length > 0 && (
+            <AddToCalendar
+              programmeName={liveAward.programmeName}
+              programmeUrl={`${window.location.origin}/programme/${encodeURIComponent(initialAward.programmeId)}`}
+              deadlines={calendarItems}
+              nowMs={cardNowMs}
+            />
           )}
         </div>
         <div className="award-card__amount">

@@ -13,6 +13,8 @@ import { Empty, ErrorPanel, ErrorState, PendingState } from '../components/state
 import { TxSheet } from '../components/state/TxSheet';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { truncateAddress } from '../lib/format';
+import { downloadFile, payeesToCsv } from '../lib/csv';
+import { addressFromInput } from '../lib/explorerAddress';
 import { FIXTURE_PROGRAMMES } from '../fixtures/programmes';
 import { FIXTURE_PAYEES, type PayeeFixture } from '../fixtures/payeeFixtures';
 import { samplesEnabled } from '../lib/samples';
@@ -140,7 +142,12 @@ export const PayeeManagement = () => {
 
   const handleCheckAddress = async () => {
     if (!programme) return;
-    const addr = checkInput.trim();
+    const parsed = addressFromInput(checkInput);
+    if (!parsed.ok) {
+      setCheckError(parsed.reason);
+      return;
+    }
+    const addr = parsed.address;
     if (!PAYEE_ADDRESS.test(addr)) {
       setCheckError('Enter a valid Stellar address.');
       return;
@@ -197,6 +204,18 @@ export const PayeeManagement = () => {
     };
   }, [programme, addressesToCheck]);
 
+  const handleExportCsv = () => {
+    if (!programmeId) return;
+    const labelOf = (address: string) =>
+      payeeNameByAddress.get(address) ?? candidates.find((c) => c.address.trim() === address)?.label ?? '';
+    const rows = addressesToCheck.map((address) => ({
+      address,
+      label: labelOf(address),
+      status: statusByAddress[address] ?? 'checking',
+    }));
+    downloadFile(payeesToCsv(rows), `payees-${programmeId}.csv`, 'text/csv;charset=utf-8');
+  };
+
   const remember = (payee: PayeeFixture) => {
     if (!programmeId) return;
     if (candidates.some((c) => c.address === payee.address)) return;
@@ -240,7 +259,12 @@ export const PayeeManagement = () => {
       setAddError('Choose a programme first.');
       return;
     }
-    const address = addressInput.trim();
+    const parsed = addressFromInput(addressInput);
+    if (!parsed.ok) {
+      setAddError(parsed.reason);
+      return;
+    }
+    const address = parsed.address;
     if (!PAYEE_ADDRESS.test(address)) {
       setAddError('Enter a valid Stellar address.');
       return;
@@ -283,7 +307,8 @@ export const PayeeManagement = () => {
     }
   };
 
-  const canSubmit = Boolean(programme) && isCreator && PAYEE_ADDRESS.test(addressInput.trim());
+  const parsedAdd = addressFromInput(addressInput);
+  const canSubmit = Boolean(programme) && isCreator && parsedAdd.ok && PAYEE_ADDRESS.test(parsedAdd.address);
 
   // --- Bulk verify / remove (issue #340) ---------------------------------
   const [bulkMode, setBulkMode] = useState<BulkMode>('verify');
@@ -481,6 +506,11 @@ export const PayeeManagement = () => {
               <h2 id="payee-list">
                 {isSample ? 'Verified payees' : 'Payees changed in this tab'} {isSample && <SampleTag />}
               </h2>
+              {addressesToCheck.length > 0 && (
+                <Button size="sm" variant="secondary" onClick={handleExportCsv}>
+                  Export CSV
+                </Button>
+              )}
               {isSample ? (
                 candidates.length === 0 ? (
                   <p className="payee-mgmt__fine">

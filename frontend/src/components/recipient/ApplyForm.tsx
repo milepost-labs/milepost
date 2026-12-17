@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Buffer } from 'buffer';
 import type { ProgrammeConfig } from '@milepost/program';
@@ -20,6 +20,7 @@ import { useContractResult } from '../../hooks/useContractRead';
 import { useProgrammePaused } from '../../hooks/useProgrammePaused';
 import { PAUSED_REASON } from '../../lib/paused';
 import { restoreFromAssembled } from '../../lib/restore';
+import { clearDraft, loadDraft, saveDraft } from '../../lib/applyDraft';
 import './ApplyForm.css';
 
 interface ApplyFormProps {
@@ -91,6 +92,32 @@ export function ApplyForm({
     allOpen.some((p) => p.id === selectedProgrammeId)
       ? selectedProgrammeId
       : allOpen[0]?.id ?? '';
+
+  // Restore an unsent draft whenever the programme or address changes.
+  const draftScope = `${effectiveSelection}:${address ?? ''}`;
+  const [seenScope, setSeenScope] = useState<string | null>(null);
+  const [draftRestored, setDraftRestored] = useState(false);
+  if (seenScope !== draftScope) {
+    setSeenScope(draftScope);
+    const draft = loadDraft(effectiveSelection, address);
+    setAmountInput(draft?.amount ?? '');
+    setNotes(draft?.notes ?? '');
+    setDraftRestored(draft !== null);
+  }
+
+  // Keep the draft as the applicant types, a moment after they pause.
+  useEffect(() => {
+    if (receipt !== null) return;
+    const timer = window.setTimeout(() => saveDraft(effectiveSelection, address, { amount: amountInput, notes }), 400);
+    return () => window.clearTimeout(timer);
+  }, [effectiveSelection, address, amountInput, notes, receipt]);
+
+  const discardDraft = () => {
+    clearDraft(effectiveSelection, address);
+    setAmountInput('');
+    setNotes('');
+    setDraftRestored(false);
+  };
 
   const selected = allOpen.find((p) => p.id === effectiveSelection);
   // The selected programme's own asset; null (no unit shown) until it is read.
@@ -193,6 +220,8 @@ export function ApplyForm({
     });
 
     if (result !== null) {
+      clearDraft(effectiveSelection, address);
+      setDraftRestored(false);
       setReceipt(result);
       announce('Application submitted.');
       onSubmitted?.(effectiveSelection);
@@ -331,9 +360,16 @@ export function ApplyForm({
                   only lower it.
                 </Notice>
 
+                {draftRestored && <Notice tone="info">Restored the draft you started in this browser.</Notice>}
+
                 <Button type="submit" disabled={!isValid} aria-describedby={pausedState.paused ? 'apply-paused-why' : undefined}>
                   Submit application
                 </Button>
+                {(amountInput.trim() || notes.trim()) && (
+                  <Button type="button" variant="ghost" onClick={discardDraft}>
+                    Discard
+                  </Button>
+                )}
                 {pausedState.paused && <DisabledReason id="apply-paused-why">{PAUSED_REASON}</DisabledReason>}
 
                 {declined && tx.error && (

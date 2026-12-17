@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect } from 'react';
 import { useAnnouncer } from '../../context/useAnnouncer';
 import { useSoroban } from '../../context/useSoroban';
 import { useTransaction } from '../../hooks/useTransaction';
@@ -43,7 +43,7 @@ export function SweepFeeSheet({ programmeId, open, onClose, fee, asset, treasury
     },
   });
 
-  const prepare = () => {
+  const prepare = useCallback(() => {
     void tx.prepare(async () => {
       const assembled = await programmeAt(programmeId).sweep_fee();
       const rawFee = (
@@ -58,13 +58,12 @@ export function SweepFeeSheet({ programmeId, open, onClose, fee, asset, treasury
         },
       };
     });
-  };
+  }, [programmeAt, programmeId, tx.prepare]);
 
   // Simulate as soon as the sheet opens so the fee is ready before signing.
   useEffect(() => {
     if (open && tx.phase === 'idle' && !tx.result) prepare();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, tx.phase, tx.result, prepare]);
 
   useEffect(() => {
     if (tx.phase === 'error' && tx.error) {
