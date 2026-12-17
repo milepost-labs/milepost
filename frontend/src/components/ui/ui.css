@@ -404,6 +404,12 @@
   color: var(--ink);
   background: var(--bg-sunken);
 }
+.copy-button__error {
+  margin-inline-start: var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
 .copy-button--copied {
   color: var(--accent);
   background: var(--accent-soft);
