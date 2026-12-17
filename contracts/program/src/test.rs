@@ -5461,6 +5461,129 @@ fn finalize_worst_case_stays_within_network_limits() {
     assert_eq!(award.mode, Mode::Direct);
     assert!(award.granted > 0);
 }
+
+/// Worst case for `sweep_unclaimed`: a cancelled programme with 20 contributors,
+/// half of whom refunded during the grace period, swept once `SWEEP_DEADLINE`
+/// opens. Only the `sweep_unclaimed` call is measured.
+///
+/// Run with `--nocapture` to see the measured figures.
+#[test]
+fn sweep_unclaimed_worst_case_stays_within_network_limits() {
+    let f = setup(2, 3);
+    let mut donors = Vec::new(&f.env);
+    for _ in 0..20 {
+        let donor = funded_donor(&f, 10_000);
+        f.client.contribute(&donor, &10_000);
+        donors.push_back(donor);
+    }
+    f.client.cancel();
+
+    // Half the contributors claim their refund during the grace period.
+    f.env.ledger().set_timestamp(RELEASE_DEADLINE);
+    for i in 0..10 {
+        f.client.refund(&donors.get(i).unwrap());
+    }
+
+    f.env.ledger().set_timestamp(SWEEP_DEADLINE);
+    f.env.cost_estimate().disable_resource_limits();
+    f.env.cost_estimate().budget().reset_unlimited();
+    let swept = f.client.sweep_unclaimed();
+    milepost_test_utils::assert_within_network_limits!(
+        "sweep_unclaimed (cancelled, 20 donors, 10 refunded)",
+        f.env
+    );
+    assert!(swept > 0);
+}
+
+/// Worst case for `review`: `MAX_QUORUM` (16) reviewers, with the 16th vote
+/// inserted at the front of the sorted list, followed by an amended vote that
+/// also moves to the front. Each invocation is measured individually.
+///
+/// Run with `--nocapture` to see the measured figures.
+#[test]
+fn review_worst_case_stays_within_network_limits() {
+    let f = setup(MAX_QUORUM, MAX_QUORUM);
+    let recipient = Address::generate(&f.env);
+    f.client.contribute(&funded_donor(&f, 100_000), &100_000);
+    f.client.apply(&recipient, &1_000, &hash(&f.env, 1));
+    to_review(&f);
+
+    // Cast the first MAX_QUORUM - 1 votes in descending order.
+    for i in 0..(MAX_QUORUM - 1) {
+        f.client.review(
+            &f.reviewers.get(i).unwrap(),
+            &recipient,
+            &(1_000 - i as i128),
+        );
+    }
+
+    // Measure the last vote inserted at the front of the sorted list.
+    let last_reviewer = f.reviewers.get(MAX_QUORUM - 1).unwrap();
+    f.env.cost_estimate().disable_resource_limits();
+    f.env.cost_estimate().budget().reset_unlimited();
+    f.client.review(&last_reviewer, &recipient, &100);
+    milepost_test_utils::assert_within_network_limits!(
+        "review (16th vote at front of sorted list)",
+        f.env
+    );
+
+    // Measure an amended vote moving from the back to the front.
+    let first_reviewer = f.reviewers.get(0).unwrap();
+    f.env.cost_estimate().disable_resource_limits();
+    f.env.cost_estimate().budget().reset_unlimited();
+    f.client.review(&first_reviewer, &recipient, &50);
+    milepost_test_utils::assert_within_network_limits!(
+        "review (amended vote at MAX_QUORUM)",
+        f.env
+    );
+}
+
+/// Worst case for `release` in `Restricted` mode: credits the recipient's smart
+/// wallet through the policy contract while verifying an attestation at the tip
+/// of a long (8-deep) schema chain. Only the `release` call is measured.
+///
+/// Run with `--nocapture` to see the measured figures.
+#[test]
+fn release_restricted_worst_case_stays_within_network_limits() {
+    let f = setup(2, 3);
+    let recipient = Address::generate(&f.env);
+    let wallet = Address::generate(&f.env);
+    f.client.contribute(&funded_donor(&f, 100_000), &100_000);
+    f.client.apply(&recipient, &3_000, &hash(&f.env, 1));
+    to_review(&f);
+    for i in 0..f.client.get_config().quorum {
+        f.client
+            .review(&f.reviewers.get(i).unwrap(), &recipient, &3_000);
+    }
+    f.client.finalize(&recipient, &wallet, &Mode::Restricted);
+    f.policy.install(&wallet);
+
+    // Build a 16-link schema chain rooted at `f.schema` so `release` walks the
+    // full predecessor chain while verifying the attestation.
+    let mut schema = f.schema.clone();
+    for label in [
+        "m2", "m3", "m4", "m5", "m6", "m7", "m8", "m9", "m10", "m11", "m12", "m13", "m14", "m15",
+        "m16", "m17",
+    ] {
+        let name = String::from_str(&f.env, label);
+        schema = f
+            .attest
+            .register_schema(&f.verifier, &name, &true, &false, &Some(schema));
+    }
+    let tip = f
+        .attest
+        .attest(&f.verifier, &f.schema, &recipient, &hash(&f.env, 99), &None);
+
+    f.env.cost_estimate().disable_resource_limits();
+    f.env.cost_estimate().budget().reset_unlimited();
+    let released = f.client.release(&recipient, &tip, &f.verifier);
+    milepost_test_utils::assert_within_network_limits!(
+        "release (Restricted, 16-link schema chain)",
+        f.env
+    );
+    assert!(released > 0);
+    assert_eq!(f.token.balance(&wallet), released);
+}
 // ---- TTL policy per write path ----
 
 fn persistent_ttl(f: &Fixture, key: &Key) -> u32 {

@@ -8,20 +8,15 @@ Events are `#[contractevent]` structs in Soroban. Each field arrives in `event.d
 
 ## Registry Events
 
-### `RegistryCreated`
-- **Emitted by:** `initialize()`
-- **Topics:** `["created"]`
-- **Fields:**
-  - `admin: Address` — deployer address
-  - `treasury: Address` — treasury address
-  - `fee_bps: u32` — protocol fee in basis points
+### `ProgrammeCreated`
+- **Emitted by:** `create()`
+- **Topics:** `["created", programme: Address, creator: Address]`
+- **Data:** `name: String`
 
-### `ConfigUpdated`
-- **Emitted by:** `set_treasury()`, `set_fee_bps()`
+### `ConfigChanged`
+- **Emitted by:** `__constructor()`, `retune()`, `set_programme_wasm()`
 - **Topics:** `["config"]`
-- **Fields:**
-  - `treasury: Address`
-  - `fee_bps: u32`
+- **Data:** `config: Config` (`admin`, `treasury`, `fee_bps`, `programme_wasm`, `attest`, `record`, `policy`)
 
 ---
 
@@ -190,52 +185,37 @@ Events are `#[contractevent]` structs in Soroban. Each field arrives in `event.d
 
 ### `SchemaRegistered`
 - **Emitted by:** `register_schema()`
-- **Topics:** `["schema"]`
-- **Fields:**
-  - `name: Symbol`
-  - `fields: Vec<Symbol>`
+- **Topics:** `["schema", uid: BytesN<32>]`
+- **Data:** `schema: Schema`
 
-### `AttestationCreated`
+### `Attested`
 - **Emitted by:** `attest()`
-- **Topics:** `["attest"]`
-- **Fields:**
-  - `schema_name: Symbol`
-  - `subject: Address`
-  - `attestation_id: u64`
-  - `attester: Address`
+- **Topics:** `["attest", subject: Address, uid: BytesN<32>]`
+- **Data:** `attestation: Attestation`
 
-### `AttestationRevoked`
+### `Revoked`
 - **Emitted by:** `revoke()`
-- **Topics:** `["revoke"]`
-- **Fields:**
-  - `schema_name: Symbol`
-  - `attestation_id: u64`
+- **Topics:** `["revoke", uid: BytesN<32>]`
+- **Data:** `revoked_at: u64`
 
 ---
 
 ## Record Events
 
-### `StandingWritten`
-- **Emitted by:** `write_standing()`
-- **Topics:** `["credit"]`
-- **Fields:**
-  - `recipient: Address`
-  - `programme_id: u64`
-  - `key: Symbol`
-  - `value: i128`
+### `Credited`
+- **Emitted by:** `credit()`
+- **Topics:** `["credit", subject: Address, programme: Address]`
+- **Data:** `standing: Standing`
 
 ### `WriterChanged`
-- **Emitted by:** writer management
-- **Topics:** `["writer"]`
-- **Fields:**
-  - `writer: Address`
-  - `granted: bool`
+- **Emitted by:** `authorize()`, `revoke()`
+- **Topics:** `["writer", writer: Address]`
+- **Data:** `authorized: bool`
 
 ### `AdminChanged`
-- **Emitted by:** admin management
-- **Topics:** `["admin"]`
-- **Fields:**
-  - `admin: Address`
+- **Emitted by:** `__constructor()`, `set_admin()`
+- **Topics:** `["admin", admin: Address]`
+- **Data:** `()`
 
 ---
 
