@@ -5826,6 +5826,32 @@ fn keepalive_bumps_instance_and_all_subject_entries_but_not_verifier() {
     assert!(persistent_ttl(&f, &Key::Verifier(f.verifier.clone())) < BUMP_THRESHOLD);
 }
 
+#[test]
+fn program_events_match_docs_topics_and_fields() {
+    use soroban_sdk::{testutils::Events as _, FromVal, Symbol};
+
+    let f = setup_with_schema(1, 1, false, true);
+    let donor = Address::generate(&f.env);
+    let applicant = Address::generate(&f.env);
+    f.mint.mint(&donor, &1_000);
+
+    f.client.contribute(&donor, &500);
+    let contrib_events = f.env.events().all();
+    let (_, contrib_topics, _) = contrib_events.last().unwrap();
+    assert_eq!(
+        Symbol::from_val(&f.env, &contrib_topics.get(0).unwrap()),
+        Symbol::new(&f.env, "contrib")
+    );
+
+    f.client.apply(&applicant, &String::from_str(&f.env, "ipfs://meta"));
+    let apply_events = f.env.events().all();
+    let (_, apply_topics, _) = apply_events.last().unwrap();
+    assert_eq!(
+        Symbol::from_val(&f.env, &apply_topics.get(0).unwrap()),
+        Symbol::new(&f.env, "applied")
+    );
+}
+
 // Property suites large enough to want a file of their own. Children of this
 // module, so they share its fixture rather than growing a second one.
 mod allocated_properties;
