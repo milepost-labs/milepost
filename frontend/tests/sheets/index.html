@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!--
+      No web fonts on purpose: the app loads them from Google Fonts, which
+      would make every baseline depend on the network and on whatever font
+      revision Google serves that day. The token stacks fall back to the
+      fonts in the Playwright image, which are pinned with it.
+    -->
+    <title>Milepost sheets (screenshot harness)</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>
