@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { escapeCsvField, csvRow, awardsToCsv, contributionsToCsv, downloadFile, numericCell } from './csv';
+import { escapeCsvField, csvRow, awardsToCsv, contributionsToCsv, downloadFile, numericCell, payeesToCsv, signedAttestationsToCsv } from './csv';
+import { parseBulkAddresses } from '../pages/payeeBulk';
 import type { ContributionCard } from './funding';
 import { FIXTURE_AWARDS } from '../fixtures/programmeFixtures';
 
@@ -107,26 +108,31 @@ describe('csvRow', () => {
 });
 
 describe('awardsToCsv', () => {
-  it('includes a header row and advisory notice', () => {
-    const csv = awardsToCsv(FIXTURE_AWARDS, '2026-09-15T12:00:00Z');
-    const lines = csv.split('\n');
-    expect(lines[0]).toContain('Recipient');
-    expect(lines[1]).toContain('advisory public index');
-    expect(lines[1]).toContain('2026-09-15T12:00:00Z');
+  it('writes exactly one row per recipient with the programme asset', () => {
+    const [header, ...rows] = awardsToCsv(FIXTURE_AWARDS, 'XLM').split('\n');
+    expect(header.split(',').slice(0, 2)).toEqual(['Recipient', 'Asset']);
+    expect(rows.map(row => row.split(',').slice(0, 2))).toEqual(
+      FIXTURE_AWARDS.map(award => [award.recipient, 'XLM']),
+    );
+    expect(awardsToCsv([], 'XLM')).toBe(header);
+  });
+
+  it('neutralises formula characters in the asset too', () => {
+    expect(awardsToCsv([FIXTURE_AWARDS[0]], '=1+1')).toContain(",'=1+1,");
   });
 
   it('exports both stroops and formatted units as numeric', () => {
-    const csv = awardsToCsv(FIXTURE_AWARDS, '2026-09-15T12:00:00Z');
+    const csv = awardsToCsv(FIXTURE_AWARDS, 'USDC');
     const lines = csv.split('\n');
-    const firstAward = lines[2];
+    const firstAward = lines[1];
     expect(firstAward).toContain('140000000000');
     expect(firstAward).toContain('14000');
   });
 
   it('handles awards with zero released', () => {
-    const csv = awardsToCsv(FIXTURE_AWARDS, '2026-09-15T12:00:00Z');
+    const csv = awardsToCsv(FIXTURE_AWARDS, 'USDC');
     const lines = csv.split('\n');
-    const zeroAward = lines[4];
+    const zeroAward = lines[3];
     expect(zeroAward).toContain('0');
   });
 
@@ -137,9 +143,9 @@ describe('awardsToCsv', () => {
         recipient: 'GTEST,COMMA',
       },
     ];
-    const csv = awardsToCsv(awards, '2026-09-15T12:00:00Z');
+    const csv = awardsToCsv(awards, 'USDC');
     const lines = csv.split('\n');
-    expect(lines[2]).toContain('"GTEST,COMMA"');
+    expect(lines[1]).toContain('"GTEST,COMMA"');
   });
 
   it('neutralizes malicious formula characters in recipient and payee fields', () => {
@@ -155,13 +161,13 @@ describe('awardsToCsv', () => {
         payee: '-MINUS_PAYEE',
       },
     ];
-    const csv = awardsToCsv(maliciousAwards, '2026-09-15T12:00:00Z');
+    const csv = awardsToCsv(maliciousAwards, 'USDC');
     const lines = csv.split('\n');
-    expect(lines[2]).not.toContain(',=1+1,');
-    expect(lines[2]).toContain("'=1+1");
-    expect(lines[2]).toContain("'@EVIL_PAYEE");
-    expect(lines[3]).toContain("'+CMD_INJECT");
-    expect(lines[3]).toContain("'-MINUS_PAYEE");
+    expect(lines[1]).not.toContain(',=1+1,');
+    expect(lines[1]).toContain("'=1+1");
+    expect(lines[1]).toContain("'@EVIL_PAYEE");
+    expect(lines[2]).toContain("'+CMD_INJECT");
+    expect(lines[2]).toContain("'-MINUS_PAYEE");
   });
 });
 
@@ -265,5 +271,43 @@ describe('contributionsToCsv', () => {
   it('neutralises a programme name written as a formula', () => {
     const csv = contributionsToCsv([makeCard({ name: '=HYPERLINK("x")' })]);
     expect(csv.split('\n')[1]).toBe('CPROG123,"\'=HYPERLINK(""x"")",USDC,2000,50,125.5,Settled');
+  });
+});
+
+describe('payeesToCsv', () => {
+  const a = 'G' + 'A'.repeat(55);
+  const b = 'G' + 'B'.repeat(55);
+
+  it('writes address, label and status with formulas neutralised', () => {
+    const csv = payeesToCsv([{ address: a, label: '=HYPERLINK("x")', status: 'verified' }]);
+    const [header, row] = csv.split('\n');
+    expect(header).toBe('address,label,status');
+    expect(row.startsWith(`${a},`)).toBe(true);
+    expect(row).toContain(`"'=HYPERLINK(""x"")"`);
+  });
+
+  it('round-trips through the bulk import', () => {
+    const csv = payeesToCsv([
+      { address: a, label: 'Clinic, north', status: 'verified' },
+      { address: b, label: 'Supplier', status: 'unverified' },
+    ]);
+    expect(parseBulkAddresses(csv)).toEqual([a, b]);
+  });
+});
+
+describe('signedAttestationsToCsv', () => {
+  it('writes one row per attestation with formulas neutralised', () => {
+    const csv = signedAttestationsToCsv([
+      { uid: 'ab'.repeat(32), programme: '=cmd()', recipient: '@G', tranche: 1, signedAt: 0, status: '+ok' },
+      { uid: 'cd'.repeat(32), programme: '-x', recipient: 'G2', tranche: null, signedAt: null, status: 'found on chain' },
+    ]);
+    const lines = csv.split('\n');
+    expect(lines[0]).toBe('attestation id,programme,recipient,tranche,signed at,status');
+    expect(lines).toHaveLength(3);
+    expect(lines[1]).toContain("'=cmd()");
+    expect(lines[1]).toContain("'@G");
+    expect(lines[1]).toContain("'+ok");
+    expect(lines[1]).toContain('1970-01-01T00:00:00.000Z');
+    expect(lines[2]).toContain("'-x");
   });
 });

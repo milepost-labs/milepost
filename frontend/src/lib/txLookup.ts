@@ -83,7 +83,12 @@ export type TxLookup =
       status: 'NOT_FOUND';
     };
 
-/** Construct an RPC server for `rpcUrl`. The testnet RPC endpoint is http-only. */
+/**
+ * Construct an RPC server for `rpcUrl`. Both public RPCs, testnet and mainnet,
+ * are https. http is allowed only so a local RPC (`VITE_SOROBAN_RPC_URL`, e.g.
+ * http://localhost:8000) works on testnet; a mainnet build refuses an http RPC
+ * URL before it is built (assertMainnetEnv in src/config/networkEnv.ts).
+ */
 export function rpcServer(rpcUrl: string): rpc.Server {
   return new rpc.Server(rpcUrl, { allowHttp: rpcUrl.startsWith('http://') });
 }

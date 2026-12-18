@@ -6,6 +6,7 @@ import { Buffer } from 'buffer';
 import type { Award, ProgrammeConfig } from '@milepost/program';
 import type { IndexedAward } from '../../lib/indexer';
 import { fetchAwards } from '../../lib/indexer';
+import { useProgrammeAsset } from '../../hooks/useProgrammeAsset';
 import { useIndexedList } from '../../hooks/useIndexedList';
 import { useContractRead, useContractResult } from '../../hooks/useContractRead';
 import { useProgrammeMetadata } from '../../hooks/useProgrammeMetadata';
@@ -268,12 +269,14 @@ export const AwardsTab: FC<AwardsTabProps> = ({
   programmeId,
   phase = 'Open',
   isSample = false,
-  asset = 'USDC',
+  asset: displayAsset = 'USDC',
 }) => {
   // A caller may only relax this to a sample when the id really is a fixture id;
   // a contract-shaped id can never be a sample, so its awards always come from
   // the index.
   const sample = isSample && isSampleProgrammeId(programmeId);
+  const programmeAsset = useProgrammeAsset(programmeId);
+  const asset = programmeAsset ?? displayAsset;
 
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -358,10 +361,11 @@ export const AwardsTab: FC<AwardsTabProps> = ({
 
   // CSV export covers all awards, not just the visible page.
   const handleDownloadCsv = useCallback(() => {
-    const csv = awardsToCsv(allAwards, new Date().toISOString());
-    const filename = `awards-${programmeId.slice(0, 12)}-${Date.now()}.csv`;
+    if (!programmeAsset) return;
+    const csv = awardsToCsv(allAwards, programmeAsset);
+    const filename = `awards-${programmeId.slice(0, 12)}-advisory-index-${Date.now()}.csv`;
     downloadFile(csv, filename, 'text/csv;charset=utf-8;');
-  }, [allAwards, programmeId]);
+  }, [allAwards, programmeAsset, programmeId]);
 
   const empty =
     phase === 'Open'
@@ -394,6 +398,8 @@ export const AwardsTab: FC<AwardsTabProps> = ({
             variant="ghost"
             size="sm"
             icon={<Download size={14} aria-hidden="true" />}
+            disabled={!programmeAsset}
+            title={programmeAsset ? undefined : 'The programme asset is unavailable'}
             onClick={handleDownloadCsv}
           >
             Download CSV

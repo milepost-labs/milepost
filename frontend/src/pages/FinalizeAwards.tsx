@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import type { ProgrammeConfig } from '@milepost/program';
+import type { Application, ProgrammeConfig } from '@milepost/program';
 import { useSoroban } from '../context/useSoroban';
 import { useWallet } from '../context/useWallet';
 import { useContractRead, useContractResult } from '../hooks/useContractRead';
@@ -13,7 +13,7 @@ import { formatFigure, shortId } from '../lib/programmeView';
 import { useProgrammeAsset } from '../hooks/useProgrammeAsset';
 import { FIXTURE_PROGRAMMES, chainFor, isSampleProgrammeId } from '../fixtures/programmes';
 import { samplesEnabled } from '../lib/samples';
-import { FIXTURE_REVIEW_APPLICATIONS } from '../fixtures/finalizeFixtures';
+import { FIXTURE_REVIEW_APPLICATIONS, FIXTURE_REVIEW_PROGRAMME_ID } from '../fixtures/finalizeFixtures';
 import { awardFromVotes } from '../lib/awardRule';
 import { Button, Field, Notice, PageHead, PhaseBadge, SampleTag, Select } from '../components/ui';
 import { ErrorPanel } from '../components/state/AsyncStates';
@@ -22,9 +22,6 @@ import { ProgrammeParamNotice } from '../components/programme/ProgrammeParamNoti
 import { ChainRow, SampleRow, type RowContext, type RowFacts } from '../components/finalize/FinalizeRows';
 import { FinalizeSheet, type FinalizeTarget } from '../components/finalize/FinalizeSheet';
 import './FinalizeAwards.css';
-
-/** The sample programme whose applications stand in for the unwired list. */
-const SAMPLE_REVIEW_ID = 'CCOIACASOVO3ZQLXWWJFGZAU3Y545AGPXLBP4NYHYD77RDCBPXRVZ37C';
 
 interface ProgrammeOption {
   id: string;
@@ -94,7 +91,7 @@ export const FinalizeAwards = () => {
     chosen ??
     linkedProgrammeId ??
     programmes.find((p) => !p.sample)?.id ??
-    (samplesEnabled() ? SAMPLE_REVIEW_ID : null);
+    (samplesEnabled() ? FIXTURE_REVIEW_PROGRAMME_ID : null);
   const selected = programmes.find((p) => p.id === selectedId) ?? {
     id: selectedId ?? '',
     name: null,
@@ -139,7 +136,7 @@ export const FinalizeAwards = () => {
   const awarded = sample ? BigInt(chain.awarded) + sampleAwarded : (grantedRead.data ?? null);
   const left = budget !== null && awarded !== null ? budget - awarded : null;
 
-  const sampleList = sample && selected.id === SAMPLE_REVIEW_ID ? [...sampleRows.entries()] : [];
+  const sampleList = sample && selected.id === FIXTURE_REVIEW_PROGRAMME_ID ? [...sampleRows.entries()] : [];
   const pendingSampleTotal = sampleList.reduce((sum, [, facts]) => {
     const a = !facts.finalized ? awardFromVotes(facts.votes, quorum) : null;
     return sum + (a ?? 0n);
@@ -172,6 +169,7 @@ export const FinalizeAwards = () => {
         award,
         asset,
         left: left ?? 0n,
+        minimum,
         sample,
         policy: configRead.data?.policy ?? null,
       }),
@@ -207,6 +205,54 @@ export const FinalizeAwards = () => {
       budgetRead.refetch();
       grantedRead.refetch();
     }
+  };
+
+  const onNextApplicant = async (
+    current: FinalizeTarget,
+  ): Promise<FinalizeTarget | { reason: string }> => {
+    if (current.sample) {
+      const applicants = sampleList.map(([applicant, facts]) => ({ applicant, facts }));
+      const currentIndex = applicants.findIndex(({ applicant }) => applicant === current.applicant);
+      const currentLeft = (budget ?? 0n) - BigInt(chain.awarded) -
+        [...sampleRows.values()].reduce((sum, row) => sum + (row.award?.granted ?? 0n), 0n);
+      for (const { applicant, facts } of applicants.slice(currentIndex + 1)) {
+        const award = facts.finalized || facts.withdrawn ? null : awardFromVotes(facts.votes, quorum);
+        if (award === null) continue;
+        const next = { ...current, applicant, award, left: currentLeft };
+        setTarget(next);
+        return next;
+      }
+      return { reason: 'No later unfinalized applicant is ready to finalize.' };
+    }
+
+    const phaseNow = (await programme.get_phase()).result.unwrap().tag;
+    if (phaseNow !== 'Review' && phaseNow !== 'Settled') {
+      return { reason: `Finalizing is unavailable while this programme is ${phaseNow}.` };
+    }
+    if ((await programme.is_paused()).result) return { reason: 'The programme is paused.' };
+    const [freshBudget, freshGranted] = await Promise.all([
+      programme.budget().then((result) => result.result.unwrap()),
+      programme.total_granted().then((result) => result.result),
+    ]);
+    const freshLeft = freshBudget - freshGranted;
+    const currentIndex = realRows.indexOf(current.applicant);
+
+    for (const applicant of realRows.slice(currentIndex + 1)) {
+      let application: Application;
+      try {
+        application = (await programme.get_application({ applicant })).result.unwrap();
+      } catch (error) {
+        if (explain(error, 'program').kind === 'none') continue;
+        throw error;
+      }
+      if (application.finalized || application.withdrawn) continue;
+      const award = awardFromVotes([...application.votes], quorum);
+      if (award === null) continue;
+      const next = { ...current, applicant, award, left: freshLeft, minimum, sample: false };
+      setTarget(next);
+      return next;
+    }
+    return { reason: 'No later unfinalized applicant is ready to finalize.' };
   };
 
   const awardedPct = budget && budget > 0n && awarded !== null ? Number((awarded * 1000n) / budget) / 10 : 0;
@@ -370,7 +416,13 @@ export const FinalizeAwards = () => {
       </section>
 
       {target && (
-        <FinalizeSheet target={target} onClose={() => setTarget(null)} onFinalized={onFinalized} />
+        <FinalizeSheet
+          key={`${target.programmeId}:${target.applicant}`}
+          target={target}
+          onClose={() => setTarget(null)}
+          onFinalized={onFinalized}
+          onNextApplicant={onNextApplicant}
+        />
       )}
     </div>
   );

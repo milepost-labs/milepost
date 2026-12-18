@@ -4,6 +4,13 @@ import { MemoryRouter } from 'react-router-dom';
 import { Buffer } from 'buffer';
 import { DEMO_PROGRAMME_ID } from '../context/sorobanStore';
 import { VerifierDashboard } from './VerifierDashboard';
+import {
+  expectFocusInSheet,
+  expectFocusReturnedTo,
+  expectSheetAccessible,
+  focusAndClick,
+  SHEET_TEST_TIMEOUT,
+} from '../test/sheetAccessibility';
 
 // `/verifiers`: claims reach the review panel from a recipient's request link
 // or the verifier's own lookup, and either way every fact is read from the
@@ -98,6 +105,7 @@ function makeProgramme(id: string) {
       }),
     ),
     get_application: vi.fn(() => ok(makeApplication())),
+    get_vote: vi.fn(() => Promise.resolve({ result: null as bigint | null })),
     review: vi.fn(() => sendable(undefined)),
   };
 }
@@ -181,8 +189,9 @@ describe('VerifierDashboard — a request link', () => {
     expect(screen.getByText('Plot 14')).toBeTruthy();
     expect(screen.getByText('From their link, not the chain')).toBeTruthy();
     // tranches_released is 1, so the next tranche is 2 of 3: the link agrees.
-    expect(screen.getByText('2 of 3')).toBeTruthy();
-    expect(screen.getByText('100 XLM')).toBeTruthy();
+    // The award and the token name are separate reads from the schema above.
+    expect(await screen.findByText('2 of 3')).toBeTruthy();
+    expect(await screen.findByText('100 XLM')).toBeTruthy();
     expect(client(PROGRAMME).get_award).toHaveBeenCalledWith({ recipient: RECIPIENT });
 
     await screen.findByText('Tick the box above to confirm you checked it yourself.');
@@ -342,9 +351,11 @@ describe('VerifierDashboard — reviewer voting', () => {
     return row;
   }
 
-  function vote(row: HTMLElement, amount: string) {
-    fireEvent.change(within(row).getByLabelText(/Amount to approve/), { target: { value: amount } });
+  async function vote(row: HTMLElement, amount: string) {
     fireEvent.click(within(row).getByRole('button', { name: 'Vote' }));
+    await screen.findByRole('dialog', { name: 'Cast your vote' });
+    fireEvent.change(screen.getByLabelText(/Amount to approve/), { target: { value: amount } });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit vote' }));
   }
 
   it('submits a vote with the reviewer’s amount', async () => {
@@ -353,7 +364,7 @@ describe('VerifierDashboard — reviewer voting', () => {
     await screen.findByText('Reviewer wallet');
     await waitFor(() => expect((within(row).getByRole('button', { name: 'Vote' }) as HTMLButtonElement).disabled).toBe(false));
 
-    vote(row, '250');
+    await vote(row, '250');
 
     await waitFor(() =>
       expect(client(DEMO_PROGRAMME_ID).review).toHaveBeenCalledWith({
@@ -366,13 +377,38 @@ describe('VerifierDashboard — reviewer voting', () => {
     expect(mocks.announce).toHaveBeenCalledWith('Review vote submitted for GAH3D4…KXCA.');
   });
 
+  it('shows the reviewer’s existing vote and opens a prefilled change-vote sheet', async () => {
+    client(DEMO_PROGRAMME_ID).get_vote.mockReturnValue(Promise.resolve({ result: 2_500_000_000n }));
+    renderPage();
+    const row = await voteRow();
+
+    expect(await within(row).findByText('Your vote: 250 XLM')).toBeTruthy();
+    fireEvent.click(within(row).getByRole('button', { name: 'Change vote' }));
+    const sheet = await screen.findByRole('dialog', { name: 'Change your vote' });
+    expect((within(sheet).getByLabelText(/Amount to approve/) as HTMLInputElement).value).toBe('250');
+    expect(within(sheet).getByText(/replaces your current vote of/)).toBeTruthy();
+    expect(within(sheet).getByText('250 XLM')).toBeTruthy();
+
+    fireEvent.change(within(sheet).getByLabelText(/Amount to approve/), { target: { value: '300' } });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Change vote' }));
+
+    await waitFor(() =>
+      expect(client(DEMO_PROGRAMME_ID).review).toHaveBeenCalledWith({
+        reviewer: ADDRESS,
+        applicant: APPLICANT,
+        approved: 3_000_000_000n,
+      }),
+    );
+    expect(await within(sheet).findByText('This new vote replaces your previous vote until the award is finalized.')).toBeTruthy();
+  }, 10_000);
+
   it('refuses an amount over the request inline, without signing anything', async () => {
     renderPage();
     const row = await voteRow();
     await waitFor(() => expect((within(row).getByRole('button', { name: 'Vote' }) as HTMLButtonElement).disabled).toBe(false));
-    vote(row, '600');
+    await vote(row, '600');
 
-    expect(await within(row).findByText('The approved amount cannot exceed what the applicant requested.')).toBeTruthy();
+    expect(await screen.findByText('The approved amount cannot exceed what the applicant requested.')).toBeTruthy();
     expect(client(DEMO_PROGRAMME_ID).review).not.toHaveBeenCalled();
   });
 
@@ -391,7 +427,7 @@ describe('VerifierDashboard — reviewer voting', () => {
     renderPage();
     const row = await voteRow();
     await waitFor(() => expect((within(row).getByRole('button', { name: 'Vote' }) as HTMLButtonElement).disabled).toBe(false));
-    vote(row, '250');
+    await vote(row, '250');
 
     expect(await screen.findByText('The window for this action is not open.')).toBeTruthy();
     expect(screen.getByText('Nothing was transferred · program error 2')).toBeTruthy();
@@ -401,13 +437,15 @@ describe('VerifierDashboard — reviewer voting', () => {
 
   it('does not allow voting once the application is finalized', async () => {
     client(DEMO_PROGRAMME_ID).get_application.mockImplementation(() => ok(makeApplication({ finalized: true })));
+    client(DEMO_PROGRAMME_ID).get_vote.mockReturnValue(Promise.resolve({ result: 2_500_000_000n }));
     renderPage();
     const rows = await screen.findByRole('list', { name: 'Applicants' });
     const row = (await within(rows).findByText('Sunrise cooperative')).closest('li')!;
 
     expect(await within(row).findByText('Finalized')).toBeTruthy();
-    expect((within(row).getByRole('button', { name: 'Vote' }) as HTMLButtonElement).disabled).toBe(true);
-    expect((within(row).getByLabelText(/Amount to approve/) as HTMLInputElement).disabled).toBe(true);
+    expect(await within(row).findByText('Your vote: 250 XLM')).toBeTruthy();
+    expect(within(row).queryByRole('button', { name: 'Change vote' })).toBeNull();
+    expect(within(row).getByText('This award is finalized; votes can no longer be changed.')).toBeTruthy();
   });
 
   it('refuses a malformed applicant and adds a valid one', async () => {
@@ -449,7 +487,7 @@ describe('VerifierDashboard — reviewer voting', () => {
     const row = (await within(rows).findByText('Added by you')).closest('li')!;
     await within(row).findByText(/Asked for 500 XLM/);
     await waitFor(() => expect((within(row).getByRole('button', { name: 'Vote' }) as HTMLButtonElement).disabled).toBe(false));
-    vote(row, '10');
+    await vote(row, '10');
 
     await waitFor(() =>
       expect(client(OTHER_PROGRAMME).review).toHaveBeenCalledWith({
@@ -474,4 +512,105 @@ describe('VerifierDashboard — reviewer voting', () => {
     await waitFor(() => expect(within(summary).getByText('1 in Review now')).toBeTruthy());
     expect(await screen.findByRole('option', { name: 'Workforce skills grants, cohort 3 · Review' })).toBeTruthy();
   });
+});
+
+// #696. The vote and attest sheets open on signing: their form and confirm
+// are on the page (the amount field; the facts and the "I checked this myself"
+// box), so the sheet itself has pending, done and failed steps.
+describe('VerifierDashboard — sheets, accessible in every step (#696)', () => {
+  function held<T>() {
+    let settle: (value: T) => void = () => {};
+    let fail: (error: Error) => void = () => {};
+    const sendable = {
+      signAndSend: vi.fn(
+        () =>
+          new Promise<{ result: { unwrap: () => T } }>((resolve, reject) => {
+            settle = (value) => resolve({ result: { unwrap: () => value } });
+            fail = reject;
+          }),
+      ),
+    };
+    return { sendable, settle: (value: T) => settle(value), fail: (error: Error) => fail(error) };
+  }
+
+  async function openAttest() {
+    renderPage(requestUrl());
+    await screen.findByRole('heading', { name: 'Land prepared for planting' });
+    fireEvent.click(screen.getByLabelText(/I checked this myself/));
+    await waitFor(() => expect(signButton().disabled).toBe(false));
+    const opener = signButton();
+    focusAndClick(opener, fireEvent.click);
+    await screen.findAllByText(/^Signing for tranche 2/);
+    return opener;
+  }
+
+  it('attest: pending and done', async () => {
+    const write = held<Buffer>();
+    attest.attest.mockReturnValue(write.sendable);
+    await openAttest();
+    expectFocusInSheet('pending');
+    await expectSheetAccessible('pending');
+
+    write.settle(SIGNED_UID);
+    expect(await screen.findByRole('heading', { name: 'Attestation signed', level: 3 })).toBeTruthy();
+    await expectSheetAccessible('done');
+  }, SHEET_TEST_TIMEOUT);
+
+  it('attest: failed, and Escape returns focus to the sign button', async () => {
+    const write = held<Buffer>();
+    attest.attest.mockReturnValue(write.sendable);
+    const opener = await openAttest();
+    write.fail(new Error('HostError: Error(Contract, #1)'));
+    expect(await screen.findByText('Attestation not signed')).toBeTruthy();
+    expectFocusInSheet('failed');
+    await expectSheetAccessible('failed');
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expectFocusReturnedTo(opener);
+  }, SHEET_TEST_TIMEOUT);
+
+  async function openVote(write: ReturnType<typeof held<undefined>>) {
+    client(DEMO_PROGRAMME_ID).review.mockReturnValue(write.sendable);
+    renderPage();
+    const rows = await screen.findByRole('list', { name: 'Applicants' });
+    const row = (await within(rows).findByText('Sunrise cooperative')).closest('li')!;
+    await within(row).findByText(/Asked for 500 XLM/);
+    await screen.findByText('Reviewer wallet');
+    const opener = within(row).getByRole('button', { name: 'Vote' }) as HTMLButtonElement;
+    await waitFor(() => expect(opener.disabled).toBe(false));
+    focusAndClick(opener, fireEvent.click);
+    await screen.findByRole('dialog', { name: 'Cast your vote' });
+    fireEvent.change(screen.getByLabelText(/Amount to approve/), { target: { value: '250' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit vote' }));
+    return opener;
+  }
+
+  it('vote: pending and done, with focus back on Vote', async () => {
+    const write = held<undefined>();
+    const opener = await openVote(write);
+    expectFocusInSheet('pending');
+    await expectSheetAccessible('pending');
+
+    write.settle(undefined);
+    expect(await screen.findByText('Review vote submitted')).toBeTruthy();
+    await expectSheetAccessible('done');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expectFocusReturnedTo(opener);
+  }, SHEET_TEST_TIMEOUT);
+
+  it('vote: failed', async () => {
+    const write = held<undefined>();
+    const opener = await openVote(write);
+    write.fail(new Error('HostError: Error(Contract, #2)'));
+    expect(await screen.findByText('Vote not recorded')).toBeTruthy();
+    expectFocusInSheet('failed');
+    await expectSheetAccessible('failed');
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expectFocusReturnedTo(opener);
+  }, SHEET_TEST_TIMEOUT);
 });

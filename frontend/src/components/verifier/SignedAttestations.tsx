@@ -14,6 +14,7 @@ import { mergeSigned, type SignedEntry } from '../../lib/signedAttestations';
 import { rpcServer } from '../../lib/txLookup';
 import { FIXTURE_MY_ATTESTATIONS } from '../../fixtures/verifierFixtures';
 import { samplesEnabled } from '../../lib/samples';
+import { downloadFile, signedAttestationsToCsv } from '../../lib/csv';
 import { Button, CopyButton, SampleTag } from '../ui';
 import { AttestationRevoke } from './AttestationRevoke';
 import type { RoleProgramme } from './useMyRoles';
@@ -164,11 +165,30 @@ export function SignedAttestations({
   const entries = mergeSigned(records, events.data?.matches ?? []);
   const showTable = entries.length > 0 || samplesEnabled();
 
+  const exportCsv = () => {
+    const rows = entries.map((entry) => ({
+      uid: entry.uid,
+      programme: entry.programmeId
+        ? (allProgrammes?.find((p) => p.id === entry.programmeId)?.name ?? entry.programmeId)
+        : '',
+      recipient: entry.subject,
+      tranche: entry.tranche,
+      signedAt: records.find((r) => r.uid === entry.uid)?.signedAt ?? null,
+      status: entry.signedHere ? 'signed in this browser' : 'found on chain',
+    }));
+    downloadFile(signedAttestationsToCsv(rows), 'signed-attestations.csv', 'text/csv;charset=utf-8');
+  };
+
   return (
     <section className="verify__section" aria-labelledby="signed-attestations">
       <h2 id="signed-attestations" className="verify__h2">
         Attestations you’ve signed
       </h2>
+      {entries.length > 0 && (
+        <Button size="sm" variant="secondary" onClick={exportCsv}>
+          Export CSV
+        </Button>
+      )}
       {showTable && (
         <table className="ui-table signed">
           <thead>

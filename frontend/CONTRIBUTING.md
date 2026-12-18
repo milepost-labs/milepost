@@ -62,6 +62,14 @@ npm run build   # tsc -b && vite build
 npm test        # vitest
 ```
 
+CI runs about twenty more app checks than these three. To run every one of
+them, in CI's order, stopping at the first failure with the check named:
+
+```sh
+npm run check:all              # see "Run every app check before you push" in ../CONTRIBUTING.md
+npm run check:all -- --list    # what it runs, and the CI step each mirrors
+```
+
 CI also enforces a bundle size budget (`scripts/check-bundle-size.sh`, with the
 baseline in `bundle-budget.json`) and fails on npm advisories at or above high
 severity in production dependencies (`scripts/check-npm-advisories.sh`). Raise
@@ -83,11 +91,97 @@ npm run test:a11y   # every route, light and dark
 The `accessibility` job in the repository's `.github/workflows/ci.yml` runs this
 on every pull request to `dev` and on pushes to `dev` and `main`.
 
+### Browser checks
+
+The `browser` job builds the signed-in and signed-out production bundles and
+serves them with the deployed headers. Along with the route, reflow, contrast
+and keyboard checks, it measures the landing page's LCP, CLS and total blocking
+time against the budgets in `tests/browser/performance.spec.ts`.
+
+```sh
+npm run build:browser
+npm run test:browser
+```
+
+The route check sees every page at rest, so each write sheet (contribute,
+release, batch release, partial refund, vote, attest, finalize, deploy) is also
+opened and walked through its steps (form, confirm, pending, done, failed, as
+far as the sheet has them), with axe run at every step and focus checked going
+into the sheet and back to whatever opened it. The helpers are in
+`src/test/sheetAccessibility.ts`; the checks sit beside each sheet's tests, and
+the sheets with no test file of their own are in
+`src/test/sheets.accessibility.test.tsx`. They run with `npm test`. A new sheet
+gets the same: open it from a button, call `expectSheetAccessible(step)` at each
+step, and `expectFocusReturnedTo(opener)` once it closes.
+
 A rule that genuinely cannot be fixed is recorded in
 `ACCESSIBILITY_EXCEPTIONS` in `src/test/accessibility.test.tsx`, with a `route`
 (optional), the `rule` id and a `reason`. The suite fails on an entry with no
 reason, and review treats the list as something that should stay empty. Prefer
 fixing the page.
+
+### Console errors in tests
+
+`npm test` fails any test that logs a `console.error` it did not expect (#690).
+React reports render, `act()` and prop-type problems this way, and a test can
+pass while one is logged. The guard is installed once for every test file, in
+`src/test/setup.ts`, and implemented in `src/test/consoleErrors.ts`.
+
+A test that logs an error on purpose says so first, with the message it expects
+and the reason:
+
+```ts
+import { expectConsoleError } from '../test/consoleErrors';
+
+expectConsoleError(/Loading chunk 123 failed/, 'the lazy chunk fails on purpose');
+```
+
+Call it in the test body, before the code that logs. The pattern is matched
+against the whole message, and a reason of ten characters or fewer throws. The
+opt-ins reset before each test. The error still prints, so it stays visible in
+the log. `console.warn` is not checked.
+
+To run it locally:
+
+```sh
+cd frontend
+npm ci            # first time, or after a dependency change
+npm test          # every test, including the console guard
+```
+
+### Network setting
+
+The app has one network setting, `src/config/network.ts`, fixed per build by
+`VITE_NETWORK`. Two checks keep it that way, and the `network` job in
+`.github/workflows/ci.yml` runs both on every pull request to `dev` and on
+pushes to `dev` and `main`.
+
+**No testnet outside the setting.** `npm run lint` fails on `networks.testnet`
+(or any `…Networks.testnet` from a binding) and on a string or template literal
+containing `testnet.stellar.org` or `stellar.expert/explorer/testnet`, anywhere
+except `src/config/` and tests (`*.test.ts(x)` and `src/test/`). Read the
+passphrase, RPC, contract ids and explorer from `NETWORK` instead. The rule is
+`no-restricted-syntax` in `eslint.config.js`.
+
+```sh
+npm run lint                 # the whole app
+npx eslint src/path/to/file  # one file
+```
+
+**The mainnet build.** `npm run check:mainnet-build` builds with
+`VITE_NETWORK=mainnet` and placeholder, valid-format values for every mainnet
+variable, into `dist-mainnet/` (git ignores it, and it leaves a testnet
+`dist/` alone). It then fails if any account or contract id written in
+`src/fixtures/` appears in the output, because sample data must not ship to
+mainnet. A mainnet build drops it through `SAMPLES_IN_BUILD`
+(`src/fixtures/inBuild.ts`), a build-time constant: a fixture export that holds
+an id is written as `SAMPLES_IN_BUILD ? [...] : []`. A new one needs the same,
+or this check names the id and the file it reached.
+
+```sh
+npm run check:mainnet-build            # build for mainnet, then check
+bash scripts/check-mainnet-build.sh --no-build   # check an existing dist-mainnet/
+```
 
 ### Test coverage
 
@@ -148,6 +242,68 @@ The check only looks at the component that imports the fixture. A component
 that gets fixture values through a hook or a prop has to tag them by hand,
 and review is still what catches that.
 
+### Content-Security-Policy hosts
+
+The deployed app sends a Content-Security-Policy from `vercel.json`, and its
+`connect-src` lists every server the page may talk to. `npm run dev` and
+`npm run preview` send no policy, so a host missing from the list works on your
+machine and is blocked only on the live site. That is how the account balance
+and Friendbot once broke in production.
+
+`scripts/check-csp.mjs` reads every absolute `https://` or `wss://` URL in the
+app's source (`src/`, not tests, plus `VITE_*` URLs in `.env` and
+`.env.production`) and fails when `connect-src` does not allow its host,
+naming the host and each file and line that uses it:
+
+```
+frontend/vercel.json: connect-src does not allow https://friendbot.stellar.org, which the app uses in src/components/layout/AccountMenu.tsx:62 (fetch). ...
+```
+
+It checks every URL, not only those written inside a `fetch`, because the
+hosts that matter most are named once as constants (the RPC and index defaults
+in `src/config/network.ts`) and reach `rpc.Server` or `fetch` through the
+network setting. So when you add a host the app talks to, add it to
+`connect-src` in the same PR.
+
+A URL used as an `href` attribute is a link, not a connection, and needs no
+entry. A host the app only builds links to elsewhere, such as the explorer,
+goes in `scripts/csp-link-only-hosts.json` with a reason:
+
+```json
+{ "host": "stellar.expert", "reason": "The block explorer: ..." }
+```
+
+The check fails on an entry with no reason, on one nothing uses any more, and
+on a link-only host passed straight to `fetch`, an SDK `Server`, an
+`EventSource`, a `WebSocket` or `sendBeacon`.
+
+**Mainnet hosts.** A mainnet build takes its RPC and index URLs from
+`VITE_MAINNET_RPC_URL` and `VITE_MAINNET_INDEXER_URL`, which the source scan
+never sees. `vite build` with `VITE_NETWORK=mainnet` therefore checks both
+origins against connect-src as well. It fails naming each variable and the
+origin to add, for example:
+
+```
+VITE_MAINNET_RPC_URL connects to rpc.provider.example, which connect-src does not allow. Add https://rpc.provider.example to connect-src.
+```
+
+The same build also refuses an RPC or index URL that is not https or does not
+parse, and a contract id that is not a valid `C…` strkey
+(`assertMainnetEnv` in `src/config/networkEnv.ts`). Testnet builds skip both
+checks.
+
+To run it locally:
+
+```sh
+npm run check:csp   # the check CI runs, in the bindings job
+npm run test:csp    # the check's own tests
+```
+
+It cannot see a URL that is only known at run time, such as the address a
+reader pastes into "Fetch from URL" on a programme page, or a mainnet RPC set
+by `VITE_MAINNET_RPC_URL` in the deployment's environment. Those hosts still
+have to be allowed by hand.
+
 The [testing guide](docs/testing-guide.md) covers mocking a contract client,
 the no-network rule, and what the reachability check means when it fires.
 
@@ -158,6 +314,19 @@ the no-network rule, and what the reachability check means when it fires.
 covers amounts, dates, addresses and error messages. Use them rather than
 writing a second version; `src/pages/ProgrammeDetail.tsx` shows the pattern end
 to end.
+
+### Links that open a new tab
+
+Use `NewTabLink` from `src/components/ui` for any link that opens a new tab
+(the explorer, Freighter, the index, a programme's own links). It sets
+`target="_blank"` and `rel="noopener noreferrer"`, and adds a visually hidden
+"(opens in a new tab)" so a screen reader user knows Back will not bring them
+back; the visible text is whatever you pass. With an `aria-label`, which
+replaces the text for a screen reader, the notice is appended to the label
+instead.
+
+A raw `target="_blank"` anywhere else in `src/` fails lint (`eslint.config.js`)
+and `src/test/new-tab-links.test.ts`.
 
 ## Styling
  

@@ -83,7 +83,7 @@ describe('ReceiptLookup', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Find receipt' }));
 
     expect(await screen.findByText('The network no longer has this transaction.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Open the explorer' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /^Open the explorer ?\(opens in a new tab\)$/ })).toBeTruthy();
   });
 
   it('refuses something that is not a hash without asking the network', async () => {

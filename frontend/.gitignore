@@ -9,6 +9,10 @@ lerna-debug.log*
 
 node_modules
 dist
+dist-mainnet
+dist-signed-in
+dist-signed-out
+dist-sheets
 coverage
 dist-ssr
 *.local

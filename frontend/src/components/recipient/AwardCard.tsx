@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Buffer } from 'buffer';
 import { TriangleAlert } from 'lucide-react';
-import type { Award } from '@milepost/program';
+import { rpc, type Award } from '@milepost/program';
 import type { RecipientAwardFixture } from '../../fixtures/recipientFixtures';
 import { describeAmount } from '../../lib/amount';
 import { looksLikeContractId, truncateAddress } from '../../lib/format';
@@ -13,13 +13,18 @@ import { samplesEnabled } from '../../lib/samples';
 import { useAnnouncer } from '../../context/useAnnouncer';
 import { useWallet } from '../../context/useWallet';
 import { useSoroban } from '../../context/useSoroban';
-import { useContractResult } from '../../hooks/useContractRead';
+import { useContractRead, useContractResult } from '../../hooks/useContractRead';
+import { useProgrammePaused } from '../../hooks/useProgrammePaused';
 import { useTransaction } from '../../hooks/useTransaction';
 import { isPhase } from '../../lib/phaseGate';
 import { releaseBatchGate } from '../../lib/releaseBatch';
+import { checkReleaseProof, policyBlock, releaseGate } from '../../lib/releaseProof';
+import { searchAttestations } from '../../lib/attestationSearch';
+import { filterReleaseAttestations, type EligibleAttestation } from '../../lib/releaseAttestations';
 import { sampleSendable, SAMPLE_TX_DELAY_MS } from '../../lib/fundingTx';
 import { absoluteLink, REQUEST_NOTE_MAX, requestPath, type ReleaseReply } from '../../lib/verifyLinks';
-import { Button, CopyButton, DisabledReason, Field, Modal, ModePill, Notice, SampleTag, TextArea, TxExplorerLink } from '../ui';
+import { AddToCalendar, Button, CopyButton, DisabledReason, Field, Modal, ModePill, Notice, SampleTag, TextArea, TxExplorerLink } from '../ui';
+import { releaseDeadlineItems } from '../../lib/awardCalendar';
 import { TxDone, TxFailed, TxPending } from '../state/TxStatus';
 import { AllocatedSpending } from './AllocatedSpending';
 import { ReleaseBatchSheet } from './ReleaseBatchSheet';
@@ -126,7 +131,7 @@ function ReleaseSheet({
 }) {
   const announce = useAnnouncer();
   const { address } = useWallet();
-  const { programmeAt } = useSoroban();
+  const { programmeAt, attest, policy, rpcUrl } = useSoroban();
   const tx = useTransaction<Released>({ contract: 'program' });
 
   // Several at once is offered when more than one tranche is left, and only
@@ -135,12 +140,14 @@ function ReleaseSheet({
   const offersBatch = isReal && tranchesLeft >= 2;
   const [nowMs] = useState(() => Date.now());
   const phaseRead = useContractResult(() => programmeAt(award.programmeId).get_phase(), [award.programmeId], {
-    enabled: offersBatch,
+    enabled: isReal && open,
   });
   const configRead = useContractResult(() => programmeAt(award.programmeId).get_config(), [award.programmeId], {
-    enabled: offersBatch,
+    enabled: isReal && open,
   });
   const readFailed = Boolean(phaseRead.error || configRead.error);
+  // One shared read: `release` and `release_batch` are refused while paused.
+  const pausedState = useProgrammePaused(isReal && open ? programmeAt(award.programmeId) : null);
   const phaseTag = phaseRead.data?.tag;
   const batchGate = releaseBatchGate({
     phase: isPhase(phaseTag) ? phaseTag : null,
@@ -149,6 +156,7 @@ function ReleaseSheet({
     tranchesLeft,
     signedIn: Boolean(address),
     isRecipient: address === award.recipient,
+    paused: pausedState.paused,
   });
   const batchReason = readFailed
     ? 'Could not read the programme’s phase and release window. Close this and try again.'
@@ -156,6 +164,53 @@ function ReleaseSheet({
   const batchEnabled = batchGate.enabled && !readFailed;
   const [attestationHex, setAttestationHex] = useState(reply?.attestation ?? '');
   const [attesterInput, setAttesterInput] = useState(reply?.attester ?? '');
+
+  // Look up recent attestations about this recipient under the programme's
+  // schema so they can pick one without needing a reply link.
+  const recipient = address ?? award.recipient;
+  const schemaHex = configRead.data?.schema
+    ? Buffer.from(configRead.data.schema).toString('hex')
+    : null;
+  const canSearchAttestations = Boolean(open && isReal && attest && rpcUrl && schemaHex && recipient);
+  const [foundState, setFoundState] = useState<{
+    key: string;
+    status: 'ready' | 'error';
+    items: EligibleAttestation[];
+  } | null>(null);
+  const searchKey = canSearchAttestations ? `${award.programmeId}:${recipient}:${schemaHex}` : '';
+
+  useEffect(() => {
+    if (!canSearchAttestations || !schemaHex || !attest || !rpcUrl) return;
+    let cancelled = false;
+    const client = programmeAt(award.programmeId);
+    const server = new rpc.Server(rpcUrl);
+
+    searchAttestations(server, attest, recipient)
+      .then((res) =>
+        filterReleaseAttestations({
+          matches: res.matches,
+          schemaHex,
+          isVerifier: async (addr) => (await client.is_verifier({ addr })).result,
+          isSpent: async (uid) => (await client.is_spent({ attestation: uid })).result,
+        }),
+      )
+      .then((items) => {
+        if (cancelled) return;
+        setFoundState({ key: searchKey, status: 'ready', items });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setFoundState({ key: searchKey, status: 'error', items: [] });
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [canSearchAttestations, schemaHex, attest, rpcUrl, programmeAt, award.programmeId, recipient, searchKey]);
+
+  const activeFound = foundState && foundState.key === searchKey ? foundState : null;
+  const searchingAttestations = canSearchAttestations && activeFound === null;
+  const foundAttestations = activeFound?.items ?? [];
 
   const granted = BigInt(award.granted);
   const trancheBase = award.tranches > 0 ? granted / BigInt(award.tranches) : 0n;
@@ -166,7 +221,77 @@ function ReleaseSheet({
   const attester = attesterInput.trim();
   const attesterOk = /^G[A-Z2-7]{55}$/.test(attester);
   const attesterError = attester.length > 0 && !attesterOk ? 'Enter a valid Stellar address (starts with G).' : '';
-  const canRelease = !tx.busy && (!isReal || (attestationBuf !== null && attesterOk));
+
+  // The gate: phase, release window and role, read from the chain, with the
+  // reason shown beside the button instead of letting the transaction fail.
+  const releaseState = releaseGate({
+    phase: isPhase(phaseTag) ? phaseTag : null,
+    releaseDeadline: configRead.data?.release_deadline ?? null,
+    nowMs,
+    signedIn: Boolean(address),
+    isRecipient: address === award.recipient,
+    paused: pausedState.paused,
+  });
+
+  // Read the proof before asking for a signature: verifier, spent, and
+  // `attest.verify`. A read that fails does not block; the contract still checks.
+  const proofKey = attestationBuf !== null && attesterOk && schemaHex !== null ? attestationHex.trim().toLowerCase() : null;
+  const proofRead = useContractRead(
+    async () => ({
+      result: await checkReleaseProof(
+        { uid: attestationHex, attester, recipient: award.recipient, schemaHex: schemaHex ?? '' },
+        {
+          attest: attest!,
+          isVerifier: async (addr) => (await programmeAt(award.programmeId).is_verifier({ addr })).result,
+          isSpent: async (uid) => (await programmeAt(award.programmeId).is_spent({ attestation: uid })).result,
+        },
+      ),
+    }),
+    [programmeAt, attest, award.programmeId, award.recipient, proofKey, attester, schemaHex],
+    { enabled: isReal && open && proofKey !== null && Boolean(attest) },
+  );
+  const proofChecking = isReal && proofKey !== null && Boolean(attest) && proofRead.loading;
+  const proofProblem = proofRead.data && !proofRead.data.ok ? proofRead.data.reason : null;
+
+  // A Restricted award pays into the recipient's smart wallet, which the award
+  // names as its payee. The contract refuses unless the programme's spend
+  // policy is installed on it, so read that when the sheet opens.
+  const restricted = isReal && award.mode === 'Restricted';
+  const awardRead = useContractResult<Award>(
+    () => programmeAt(award.programmeId).get_award({ recipient: award.recipient }),
+    [programmeAt, award.programmeId, award.recipient],
+    { enabled: restricted && open },
+  );
+  const policyWallet = awardRead.data?.payee ?? null;
+  const policyMatches = Boolean(policy) && configRead.data?.policy === policy.options.contractId;
+  const installedRead = useContractRead<boolean>(
+    () => policy.is_installed({ wallet: policyWallet ?? '' }),
+    [policy, policyWallet],
+    { enabled: restricted && open && policyMatches && policyWallet !== null, contract: 'policy' },
+  );
+  const policyState = restricted
+    ? policyBlock({
+        restricted,
+        // Until the config answers there is nothing to compare, so wait for it.
+        // A failed read is left to the contract rather than blocking for good.
+        checkable: configRead.data ? policyMatches && !awardRead.error && !installedRead.error : !readFailed,
+        wallet: policyWallet,
+        installed: installedRead.data,
+      })
+    : null;
+
+  /** Why signing is unavailable, the first reason that applies, or null. */
+  const releaseReason = (() => {
+    if (!isReal) return null;
+    if (readFailed) return 'Could not read the programme’s phase and release window. Close this and try again.';
+    if (!releaseState.enabled) return releaseState.reason;
+    if (policyState) return policyState.reason;
+    if (attestationBuf === null || !attesterOk) return 'Enter the attestation id and the verifier’s address to continue.';
+    if (proofChecking) return 'Checking the proof on the chain…';
+    if (proofProblem) return proofProblem;
+    return null;
+  })();
+  const canRelease = !tx.busy && releaseReason === null;
 
   const release = async () => {
     if (!canRelease) return;
@@ -220,7 +345,10 @@ function ReleaseSheet({
     onClose();
   };
 
-  const declined = tx.error !== null && tx.phase === 'idle';
+  // A failure is shown whenever there is an error and nothing in flight,
+  // the same rule `TxSheet` uses, because `useTransaction` returns to idle
+  // (not error) for answers like a declined signature.
+  const failed = tx.error !== null && !tx.busy && tx.phase !== 'success';
 
   return (
     <Modal open={open} onClose={close} title={`Release tranche ${tranche}`} eyebrow={award.programmeName} busy={tx.busy}>
@@ -253,7 +381,7 @@ function ReleaseSheet({
             </p>
           )}
         </TxDone>
-      ) : tx.phase === 'error' && tx.error ? (
+      ) : failed && tx.error ? (
         <TxFailed title="Tranche not released" explained={tx.error} onRetry={() => void release()} />
       ) : tx.busy ? (
         <TxPending title={`Releasing tranche ${tranche}`} phase={tx.phase} />
@@ -267,8 +395,52 @@ function ReleaseSheet({
               <p className="award-card__release-intro">
                 {reply
                   ? 'Filled in from your verifier’s reply link. The contract checks the attestation when you release.'
-                  : 'Your verifier gives you the attestation id once they have signed. One attestation releases one tranche, once.'}
+                  : 'Pick an unused attestation below, or paste the attestation id from your verifier. One attestation releases one tranche, once.'}
               </p>
+              {canSearchAttestations && (
+                <section className="award-card__found" aria-label="Attestations found for you">
+                  {searchingAttestations ? (
+                    <p className="award-card__found-note">Checking recent attestations for you…</p>
+                  ) : activeFound?.status === 'error' ? (
+                    <p className="award-card__found-note">
+                      Could not check recent attestations. You can still paste an id and attester below.
+                    </p>
+                  ) : foundAttestations.length > 0 ? (
+                    <>
+                      <p className="award-card__found-label">Recent attestations ready to use</p>
+                      <ul className="award-card__found-list">
+                        {foundAttestations.map((item) => {
+                          const selected =
+                            attestationHex.trim().toLowerCase() === item.uid.toLowerCase() &&
+                            attesterInput.trim() === item.attester;
+                          return (
+                            <li key={item.uid}>
+                              <button
+                                type="button"
+                                className="award-card__found-item"
+                                aria-pressed={selected}
+                                onClick={() => {
+                                  setAttestationHex(item.uid);
+                                  setAttesterInput(item.attester);
+                                }}
+                              >
+                                <span className="award-card__found-uid numeric">{shortId(item.uid)}</span>
+                                <span className="award-card__found-attester">
+                                  Verifier <span className="numeric">{truncateAddress(item.attester)}</span>
+                                </span>
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </>
+                  ) : (
+                    <p className="award-card__found-note">
+                      No recent unused attestations found for this programme. You can still paste an id below.
+                    </p>
+                  )}
+                </section>
+              )}
               <Field
                 label="Attestation id (hex)"
                 placeholder="64 characters, e.g. 3f1a…"
@@ -293,14 +465,30 @@ function ReleaseSheet({
               A sample programme has no contract, so this release stands in for the real one.
             </p>
           )}
-          {declined && tx.error && (
+          {isReal && proofRead.error !== null && !proofProblem && !proofChecking && (
             <Notice tone="info">
-              {tx.error.message} {tx.error.action}
+              Couldn’t check this proof before signing. The contract will still check it when you release.
             </Notice>
           )}
-          <Button fullWidth disabled={!canRelease} onClick={() => void release()}>
+          <Button
+            fullWidth
+            disabled={!canRelease}
+            aria-describedby={releaseReason ? 'award-release-why' : undefined}
+            onClick={() => void release()}
+          >
             Sign and release
           </Button>
+          {releaseReason && (
+            <DisabledReason id="award-release-why">
+              {releaseReason}
+              {policyState?.missing && (
+                <>
+                  {' '}
+                  <Link to="/policy">Open the spend policy</Link>
+                </>
+              )}
+            </DisabledReason>
+          )}
           {offersBatch && (
             <div className="award-card__batch">
               {batchEnabled ? (
@@ -417,6 +605,18 @@ export function AwardCard({ award: initialAward, reply = null, sampleDelayMs = S
   const { tranches, tranchesReleased } = liveAward;
   const trancheBase = tranches > 0 ? granted / BigInt(tranches) : 0n;
   const allReleased = tranchesReleased >= tranches;
+  const { programmeAt } = useSoroban();
+  const [cardNowMs] = useState(() => Date.now());
+  const deadlineRead = useContractResult(
+    () => programmeAt(initialAward.programmeId).get_config(),
+    [initialAward.programmeId],
+    { enabled: isReal && !allReleased },
+  );
+  const calendarItems = releaseDeadlineItems(
+    initialAward.programmeId,
+    deadlineRead.data?.release_deadline,
+    tranches - tranchesReleased,
+  );
 
   const signs = useMemo(
     () =>
@@ -486,6 +686,14 @@ export function AwardCard({ award: initialAward, reply = null, sampleDelayMs = S
             >
               View this award&apos;s detail →
             </Link>
+          )}
+          {isReal && calendarItems.length > 0 && (
+            <AddToCalendar
+              programmeName={liveAward.programmeName}
+              programmeUrl={`${window.location.origin}/programme/${encodeURIComponent(initialAward.programmeId)}`}
+              deadlines={calendarItems}
+              nowMs={cardNowMs}
+            />
           )}
         </div>
         <div className="award-card__amount">

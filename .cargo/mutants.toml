@@ -22,41 +22,67 @@ exclude_globs = [
   "contracts/policy-spend/src/test.rs",
   "contracts/policy-spend/src/*_test.rs",
 ]
-test_package = [
-  "milepost-program",
-  "milepost-registry",
-  "milepost-attest",
-  "milepost-record",
-  "milepost-policy-spend",
-]
+# Do not pin `test_package` to every contract crate: doing so forced every
+# mutant in `milepost-registry`, `milepost-record`, and `milepost-attest` to
+# execute the entire `milepost-program` test suite first, exhausting the 90s
+# test timeout on registry mutants before `milepost-registry`'s own tests ran.
+# Leaving `test_package` unset lets cargo-mutants run each mutated package's
+# own test suite directly (#837).
 
-# The proptests are skipped. With random inputs a mutant can be caught on one run
-# and survive the next, so the verdict — and the build — would flap. A mutant
-# counts as caught only when a deterministic example test catches it, which also
-# means every surviving mutant is fixed by adding an example that names the case.
-additional_cargo_test_args = ["--", "--skip", "proptests"]
+# The proptests (both `mod proptests` and the `*_properties` suites) are
+# skipped. With random inputs a mutant can be caught on one run and survive
+# the next, so the verdict — and the build — would flap. A mutant counts as
+# caught only when a deterministic example test catches it, which also means
+# every surviving mutant is fixed by adding an example that names the case.
+additional_cargo_test_args = ["--", "--skip", "proptests", "--skip", "_properties"]
+
+# The suite takes a few seconds unmutated, so the auto-set timeout lands at the
+# 20-second floor. With two mutants building and testing at once on a CI runner
+# a passing run can take longer than that, and it was reported as a timeout,
+# which hides whether a test caught the mutant. A genuine hang still ends here.
+minimum_test_timeout = 90
+
+# The tests check TTLs against expressions such as `BUMP_LEDGERS - 1`. A mutant
+# of `BUMP_LEDGERS = 90 * DAY_IN_LEDGERS` (`*` to `/` or `+`) makes those
+# subtractions overflow at compile time, and the deny-by-default
+# `arithmetic_overflow` lint stopped the test crate building, so the mutant was
+# reported unviable instead of being tested. Capping lints to warnings lets it
+# build, and the overflow then panics in the test, which catches it.
+cap_lints = true
 
 # Mutants that no test can catch because they do not change behaviour. Each entry
 # says why; anything not listed here that survives is a missing test.
 #
-# Entries name the line and column because the same operator swap elsewhere in
-# the function is a real mutant that tests do catch. When an edit moves the line,
-# the entry stops matching and the mutant is reported as surviving again: that is
-# the prompt to re-check the reasoning and update the position, never to delete
-# the entry unread.
+# Entries match a mutant by operator and function, never by line and column: a
+# position drifts with every edit above it, and an entry that stops matching
+# reports an equivalent mutant as a survivor until someone renumbers it.
+#
+# Matching by function excludes that swap everywhere in the function, so each
+# entry ends with `# N`, the number of mutants it is meant to exclude.
+# `scripts/mutants.sh` lists every mutant before a run and fails when an entry
+# matches a different number: a new comparison with the same operator in that
+# function is a real mutant, and must not be excluded unread. When it fails,
+# re-check the reasoning, then fix the code, the pattern or the count.
 exclude_re = [
-  # release_batch: `if award.tranches > 0` -> `>=`. The two differ only when an
-  # award has zero tranches, and the constructor refuses `tranches == 0`, which
-  # every award copies from the config. Unreachable, so equivalent.
-  'lib\.rs:1484:48: replace > with >= in Programme::release_batch$',
   # review, amending and new-vote branches: `approved < existing` -> `<=` when
   # finding where to insert a vote. The two differ only in whether a vote goes
   # before or after an equal one, and equal i128s are indistinguishable, so the
   # sorted vector — and the median taken from it — is identical either way.
-  'lib\.rs:865:29: replace < with <= in Programme::review$',
-  'lib\.rs:892:29: replace < with <= in Programme::review$',
+  # These two searches are the only `<` in the function.
+  'replace < with <= in Programme::review$', # 2
   # extend_release_deadline: `new_release_deadline > config.sweep_deadline` -> `>=`.
   # When the new deadline equals the current sweep deadline, both branches keep
   # the same value, so the mutant is behaviour-preserving and equivalent.
-  'lib\.rs:1808:38: replace > with >= in Programme::extend_release_deadline$',
+  'replace > with >= in Programme::extend_release_deadline$', # 1
+
+  # Mutants that cannot compile, so they test nothing. For a return type it has
+  # no rule for, cargo-mutants returns `Default::default()`. These types have
+  # no `Default`: the contract types below derive only what Soroban needs, and
+  # the SDK's `Address` and `BytesN<32>` cannot exist without an `Env`. Left in,
+  # they counted against the unviable share in scripts/mutants.sh. A new
+  # function returning one of these types adds to a count here; that is the
+  # expected change, not a real mutant.
+  '^contracts/.* -> Result<(Schema|Attestation|Policy|ProgrammeConfig|Phase|Application|Award|Standing|Config), \w+> with Ok\(Default::default\(\)\)$', # 17
+  '^contracts/.* -> Result<(Address|BytesN<32>), \w+> with Ok\(Default::default\(\)\)$', # 5
+  '^contracts/.* -> (Address|BytesN<32>) with Default::default\(\)$', # 3
 ]

@@ -107,6 +107,13 @@ describe('ProgrammeDirectory', () => {
     }, { timeout: 5000 });
   });
 
+  it('titles the browser tab', async () => {
+    renderDirectory();
+    await findCardLinks();
+
+    expect(document.title).toBe('Programmes · Milepost');
+  });
+
   it('filters cards by search text', async () => {
     renderDirectory();
     await findCardLinks();
@@ -362,5 +369,22 @@ describe('ProgrammeDirectory', () => {
       expect(screen.getAllByText('Planned default')).toHaveLength(FIXTURE_PROGRAMMES.length);
     });
     expect(document.querySelectorAll('.ui-mode-pill')).toHaveLength(FIXTURE_PROGRAMMES.length);
+  });
+
+  it('filters by asset in the URL and clears it with clearFilters', async () => {
+    mockIndex();
+    renderDirectory('/directory?asset=EURC');
+
+    // No sample programme uses EURC, so the empty state appears with a clear button.
+    expect(await screen.findByText(/No EURC programmes right now/i)).toBeTruthy();
+    const assetSelect = screen.getByLabelText('Filter by asset') as HTMLSelectElement;
+    expect(assetSelect.value).toBe('EURC');
+
+    fireEvent.click(screen.getByRole('button', { name: /clear filters/i }));
+
+    await waitFor(async () => {
+      expect(await cardCount()).toBe(FIXTURE_PROGRAMMES.length);
+    });
+    expect(screen.getByLabelText('current location').textContent).toBe('/directory');
   });
 });

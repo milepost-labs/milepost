@@ -1,6 +1,7 @@
 import { ExternalLink } from 'lucide-react';
 import { EXPECTED_NETWORK_NAME } from '../../context/walletStore';
 import { explorerUrl } from '../../lib/format';
+import { NewTabLink } from './NewTabLink';
 
 export interface TxExplorerLinkProps {
   /** The full transaction hash, never a shortened display form. */
@@ -14,15 +15,13 @@ export interface TxExplorerLinkProps {
  */
 export function TxExplorerLink({ hash }: TxExplorerLinkProps) {
   return (
-    <a
+    <NewTabLink
       href={explorerUrl(hash, EXPECTED_NETWORK_NAME)}
-      target="_blank"
-      rel="noopener noreferrer"
       className="tx-explorer-link"
-      aria-label="View on explorer: opens this transaction on Stellar Expert in a new tab"
+      aria-label="View on explorer: opens this transaction on Stellar Expert"
     >
       View on explorer
       <ExternalLink size={14} aria-hidden="true" />
-    </a>
+    </NewTabLink>
   );
 }

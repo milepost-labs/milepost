@@ -4,6 +4,7 @@ import { Outlet, useLocation } from 'react-router-dom';
 import { AnnouncerProvider } from '../../context/AnnouncerContext';
 import { RestoreConsentHost } from '../state/RestoreConsent';
 import { useAnnouncer } from '../../context/useAnnouncer';
+import { ErrorBoundary } from '../ErrorBoundary';
 import { OfflineBanner } from './OfflineBanner';
 import './Layout.css';
 
@@ -57,7 +58,8 @@ const NavigationFocusManager: React.FC = () => {
 export const Layout: React.FC = () => {
   // The landing page runs edge to edge: its bands are full-bleed and each
   // section sets its own measure. Every other page sits in the shared column.
-  const isHome = useLocation().pathname === '/';
+  const { pathname } = useLocation();
+  const isHome = pathname === '/';
   return (
     <AnnouncerProvider>
       <NavigationFocusManager />
@@ -72,7 +74,10 @@ export const Layout: React.FC = () => {
           className={isHome ? 'page-wrapper page-wrapper--bleed' : 'page-wrapper container animate-fade-up'}
           tabIndex={-1}
         >
-          <Outlet />
+          {/* A page that throws must not take the header with it. */}
+          <ErrorBoundary resetKey={pathname}>
+            <Outlet />
+          </ErrorBoundary>
         </main>
       </div>
       <RestoreConsentHost />

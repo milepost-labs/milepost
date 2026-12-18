@@ -5,10 +5,14 @@ import { useWallet } from '../../context/useWallet';
 import { useAnnouncer } from '../../context/useAnnouncer';
 import { useContractRead, useContractResult } from '../../hooks/useContractRead';
 import { useTransaction } from '../../hooks/useTransaction';
+import { useProgrammePaused } from '../../hooks/useProgrammePaused';
+import { PAUSED_REASON } from '../../lib/paused';
 import { explain } from '../../lib/errors';
 import { looksLikeAddress, truncateAddress } from '../../lib/format';
+import { formatExact } from '../../lib/amount';
 import { formatIn } from '../../lib/funding';
 import { validateAmount } from '../../lib/amount';
+import { awardFromVotes } from '../../lib/awardRule';
 import { shortId } from '../../lib/programmeView';
 import { useProgrammeAsset } from '../../hooks/useProgrammeAsset';
 import { isProgrammeContractId } from '../../lib/registryVerification';
@@ -27,6 +31,8 @@ interface VoteRowProps {
   applicant: ApplicantFixture;
   /** Why voting is unavailable for the whole programme, or null. */
   gate: string | null;
+  /** Votes needed before `finalize` can run; 0 while unread. */
+  quorum: number;
 }
 
 /**
@@ -34,7 +40,7 @@ interface VoteRowProps {
  * reviewer's amount. The vote goes out in a sheet like every other write.
  * The contract keeps one vote per reviewer, so voting again replaces it.
  */
-function VoteRow({ programmeId, applicant, gate }: VoteRowProps) {
+function VoteRow({ programmeId, applicant, gate, quorum }: VoteRowProps) {
   const { address } = useWallet();
   const { programmeAt } = useSoroban();
   const announce = useAnnouncer();
@@ -45,15 +51,27 @@ function VoteRow({ programmeId, applicant, gate }: VoteRowProps) {
   const [amount, setAmount] = useState('');
   const [inputError, setInputError] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [amending, setAmending] = useState(false);
 
   const read = useContractResult<Application>(
     () => programme.get_application({ applicant: applicant.address }),
     [programme, applicant.address],
     { contract: 'program' },
   );
+  const voteRead = useContractRead<bigint | null>(
+    () =>
+      programme
+        .get_vote({ applicant: applicant.address, reviewer: address ?? '' })
+        .then((result) => ({ result: result.result ?? null })),
+    [programme, applicant.address, address],
+    { contract: 'program', enabled: Boolean(address) },
+  );
   const tx = useTransaction<void>({
     contract: 'program',
-    onSuccess: () => read.refetch(),
+    onSuccess: () => {
+      read.refetch();
+      voteRead.refetch();
+    },
     onError: (error) => announce(error.message, 'alert'),
   });
   const application = read.data;
@@ -61,10 +79,26 @@ function VoteRow({ programmeId, applicant, gate }: VoteRowProps) {
   const readError = read.error ? explain(read.error, 'program') : null;
   const noApplication = readError?.kind === 'none';
   const closed = application ? application.finalized || application.withdrawn : false;
+  const ownVote = voteRead.data ?? null;
+  const ownVoteError = voteRead.error ? explain(voteRead.error, 'program') : null;
+  const actionReason =
+    closed
+      ? application?.finalized
+        ? 'This award is finalized; votes can no longer be changed.'
+        : 'This application was withdrawn.'
+      : ownVoteError?.message ??
+        (voteRead.loading ? 'Reading your current vote…' : !application ? 'Reading the application…' : null);
+
+  const openSheet = () => {
+    setInputError(null);
+    setAmending(ownVote !== null);
+    setAmount(ownVote === null ? '' : formatExact(ownVote));
+    setSheetOpen(true);
+  };
 
   const vote = async () => {
     setInputError(null);
-    if (gate || !address || !application) return;
+    if (actionReason || !address || !application) return;
     const parsed = validateAmount(amount, { asset });
     if (!parsed.ok) {
       setInputError(parsed.error);
@@ -74,7 +108,6 @@ function VoteRow({ programmeId, applicant, gate }: VoteRowProps) {
       setInputError('The approved amount cannot exceed what the applicant requested.');
       return;
     }
-    setSheetOpen(true);
     const result = await tx.send(async () => {
       const assembled = await programme.review({
         reviewer: address,
@@ -110,6 +143,17 @@ function VoteRow({ programmeId, applicant, gate }: VoteRowProps) {
     status = `Asked for ${formatIn(application.requested, asset)} · ${votes} ${votes === 1 ? 'vote' : 'votes'} in`;
   }
 
+  // What the award is with the votes so far, and with the reviewer's own
+  // vote (if entered) added — using the one copy of the rule, never
+  // re-implemented here.
+  const soFar = quorum > 0 && application ? awardFromVotes(application.votes, quorum) : null;
+  const parsedPreview = quorum > 0 && application ? validateAmount(amount, { asset }) : null;
+  const withYours =
+    parsedPreview?.ok && application
+      ? awardFromVotes([...application.votes, parsedPreview.value], quorum)
+      : null;
+  const moreNeeded = quorum > 0 && application ? Math.max(0, quorum - application.votes.length) : 0;
+
   return (
     <li className="vote-row">
       <div className="vote-row__who">
@@ -118,57 +162,52 @@ function VoteRow({ programmeId, applicant, gate }: VoteRowProps) {
           {truncateAddress(applicant.address, 6, 4)}
         </span>
         {status && <span className="vote-row__status">{status}</span>}
+        {ownVote !== null && (
+          <span className="vote-row__status">
+            {`Your vote: ${formatIn(ownVote, asset)}`}
+          </span>
+        )}
       </div>
-      {readError && !noApplication ? (
+      {readError && !noApplication && (
         <div className="vote-row__error">
           <ErrorPanel explained={readError} onRetry={read.refetch} live={false} />
         </div>
-      ) : (
-        <>
-          <div className="vote-row__amount">
-            <label className="visually-hidden" htmlFor={inputId}>
-              Amount to approve for {truncateAddress(applicant.address)}
-            </label>
-            <div className={`ui-field__control${inputError ? ' ui-field__control--error' : ''}`}>
-              <input
-                id={inputId}
-                className="numeric"
-                inputMode="decimal"
-                placeholder="0.00"
-                value={amount}
-                disabled={closed || !application}
-                aria-invalid={inputError ? true : undefined}
-                aria-describedby={inputError ? errorId : undefined}
-                onChange={(event) => {
-                  setAmount(event.target.value);
-                  setInputError(null);
-                }}
-              />
-              {asset && <span className="ui-field__suffix">{asset}</span>}
-            </div>
-          </div>
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={Boolean(gate) || closed || !application}
-            onClick={() => void vote()}
-          >
-            Vote
-          </Button>
-        </>
+      )}
+      {ownVoteError && (
+        <div className="vote-row__error">
+          <ErrorPanel explained={ownVoteError} onRetry={voteRead.refetch} live={false} />
+        </div>
+      )}
+      {!readError && application && !closed && quorum > 0 && (
+        <p className="vote-row__preview">
+          {soFar !== null
+            ? <>Award so far: <span className="numeric">{formatIn(soFar, asset)}</span></>
+            : <>{moreNeeded} more {moreNeeded === 1 ? 'vote' : 'votes'} needed for quorum.</>}
+          {withYours !== null && (
+            <>
+              {' '}With yours: <span className="numeric">{formatIn(withYours, asset)}</span>.
+            </>
+          )}
+        </p>
       )}
       {inputError && (
         <p id={errorId} className="vote-row__invalid" role="alert">
           {inputError}
         </p>
       )}
+      {!readError && !ownVoteError && !closed && application && (
+        <Button variant="secondary" disabled={Boolean(gate || actionReason)} onClick={openSheet}>
+          {ownVote === null ? 'Vote' : 'Change vote'}
+        </Button>
+      )}
+      {actionReason && <DisabledReason>{actionReason}</DisabledReason>}
 
       <Modal
         open={sheetOpen}
         onClose={closeSheet}
         busy={tx.busy}
         eyebrow="Review"
-        title={tx.phase === 'success' ? 'Vote recorded' : 'Cast your vote'}
+        title={tx.phase === 'success' ? 'Vote recorded' : ownVote === null ? 'Cast your vote' : 'Change your vote'}
       >
         {tx.phase === 'success' ? (
           <TxDone
@@ -179,7 +218,11 @@ function VoteRow({ programmeId, applicant, gate }: VoteRowProps) {
             ]}
             actions={<Button onClick={closeSheet}>Done</Button>}
           >
-            <p>You can change it by voting again until the award is finalized.</p>
+            <p>
+              {amending
+                ? 'This new vote replaces your previous vote until the award is finalized.'
+                : 'You can change this vote until the award is finalized.'}
+            </p>
           </TxDone>
         ) : tx.error && !tx.busy ? (
           <TxFailed
@@ -192,8 +235,43 @@ function VoteRow({ programmeId, applicant, gate }: VoteRowProps) {
               </Button>
             }
           />
-        ) : (
+        ) : tx.busy ? (
           <TxPending title={`Voting for ${truncateAddress(applicant.address)}`} phase={tx.phase} />
+        ) : (
+          <div className="vote-sheet">
+            {ownVote !== null && (
+              <p>
+                Your new vote replaces your current vote of <b className="numeric">{formatIn(ownVote, asset)}</b>.
+              </p>
+            )}
+            <label className="ui-field__label" htmlFor={inputId}>
+              Amount to approve for {truncateAddress(applicant.address)}
+            </label>
+            <div className={`ui-field__control${inputError ? ' ui-field__control--error' : ''}`}>
+              <input
+                id={inputId}
+                className="numeric"
+                inputMode="decimal"
+                placeholder="0.00"
+                value={amount}
+                aria-invalid={inputError ? true : undefined}
+                aria-describedby={inputError ? errorId : undefined}
+                onChange={(event) => {
+                  setAmount(event.target.value);
+                  setInputError(null);
+                }}
+              />
+              {asset && <span className="ui-field__suffix">{asset}</span>}
+            </div>
+            {inputError && (
+              <p id={errorId} className="vote-row__invalid" role="alert">
+                {inputError}
+              </p>
+            )}
+            <Button fullWidth disabled={!amount} onClick={() => void vote()}>
+              {ownVote === null ? 'Submit vote' : 'Change vote'}
+            </Button>
+          </div>
         )}
       </Modal>
     </li>
@@ -239,7 +317,13 @@ export function ReviewerVotes({ reviewerOf, allProgrammes, initialProgrammeId }:
     contract: 'program',
     enabled: Boolean(programmeId),
   });
+  const configRead = useContractResult(() => programme.get_config(), [programme], {
+    contract: 'program',
+    enabled: Boolean(programmeId),
+  });
   const phase = phaseRead.data?.tag ?? null;
+  // `review` is refused while the creator has paused the programme (`Paused`, 39).
+  const pausedState = useProgrammePaused(programmeId ? programme : null);
 
   const samples = samplesEnabled() ? (FIXTURE_REVIEW_APPLICANTS[programmeId] ?? []) : [];
   const applicants = [...(added[programmeId] ?? []), ...samples];
@@ -256,7 +340,9 @@ export function ReviewerVotes({ reviewerOf, allProgrammes, initialProgrammeId }:
             ? 'Checking whether this wallet is a reviewer for the programme…'
             : !isReviewerRead.data
               ? 'The connected wallet is not a registered reviewer for this programme.'
-              : null;
+              : pausedState.paused
+                ? PAUSED_REASON
+                : null;
 
   const options = [
     ...reviewerOf.map((p) => ({ value: p.id, label: `${p.name ?? shortId(p.id)} · ${p.phase ?? 'phase unknown'}` })),
@@ -353,7 +439,7 @@ export function ReviewerVotes({ reviewerOf, allProgrammes, initialProgrammeId }:
       {applicants.length > 0 && (
         <ul className="vote-rows" aria-label="Applicants">
           {applicants.map((a) => (
-            <VoteRow key={`${programmeId}:${a.address}`} programmeId={programmeId} applicant={a} gate={gate} />
+            <VoteRow key={`${programmeId}:${a.address}`} programmeId={programmeId} applicant={a} gate={gate} quorum={configRead.data?.quorum ?? 0} />
           ))}
         </ul>
       )}

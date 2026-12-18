@@ -1,3 +1,4 @@
+import type { ProgrammeChainRead } from './programmeReads';
 import { describe, expect, it } from 'vitest';
 
 import { DEMO_PROGRAMME_ID } from '../context/sorobanStore';
@@ -5,6 +6,7 @@ import { FIXTURE_CHAIN_DEFAULT, FIXTURE_PROGRAMMES } from '../fixtures/programme
 import { FIXTURE_USER_ROLES } from '../fixtures/userRoles';
 import { isProgrammeContractId } from './registryVerification';
 import {
+  availableAssets,
   directoryHref,
   directorySearch,
   filterProgrammes,
@@ -18,6 +20,9 @@ import {
   programmeStatus,
   shortId,
   sortProgrammes,
+  chainFromRead,
+  hydrateRealProgrammes,
+  programmeSourceTag,
   type DirectoryProgramme,
 } from './programmeView';
 
@@ -86,6 +91,63 @@ describe('mergeProgrammes', () => {
     const matches = merged.filter((p) => p.id === real.id);
     expect(matches).toHaveLength(1);
     expect(matches[0].sample).toBe(false);
+  });
+
+  it('adds registry-only programmes without inventing an index name', () => {
+    const merged = mergeProgrammes([], undefined, { showSamples: false }, ['CREGISTRYONLY']);
+    expect(merged).toEqual([
+      expect.objectContaining({
+        id: 'CREGISTRYONLY',
+        name: 'CREGISTRYONLY',
+        creator: null,
+        source: 'registry',
+        sample: false,
+      }),
+    ]);
+  });
+});
+
+describe('real programme reads', () => {
+  // Every field the chain read carries, unknown unless a test sets it.
+  const read = (fields: Partial<ProgrammeChainRead>): ProgrammeChainRead => ({
+    phase: null,
+    budget: null,
+    contributed: null,
+    granted: null,
+    released: null,
+    refunded: null,
+    feeBps: null,
+    quorum: null,
+    applyDeadline: null,
+    metadataHash: null,
+    ...fields,
+  });
+
+  it('maps a complete chain read and leaves incomplete reads loading', () => {
+    const hydrated = chainFromRead(read({
+      phase: 'Open',
+      budget: 9_000n,
+      feeBps: 500,
+      granted: 1_000n,
+      released: 500n,
+      refunded: 0n,
+      quorum: 2,
+      applyDeadline: 1_700_086_400n,
+    }), new Date(1_700_000_000_000));
+    expect(hydrated?.phase).toBe('Open');
+    expect(hydrated?.closesInDays).toBe(1);
+    expect(chainFromRead(read({ budget: 1n }))).toBeNull();
+  });
+
+  it('hydrates only real entries and labels their source', () => {
+    const programme = directoryProgramme({ id: 'CREAL', contributed: '10', createdLedger: 1 });
+    const real = { ...programme, sample: false, source: 'index' as const };
+    const hydrated = hydrateRealProgrammes([real], {
+      CREAL: read({ phase: 'Settled', budget: 10n }),
+    });
+    expect(hydrated[0].real).toBe(true);
+    expect(programmeSourceTag(hydrated[0])).toBe('Live on chain');
+    expect(programmeSourceTag({ sample: false, source: 'registry', real: true })).toBe('Not in the index yet');
   });
 });
 
@@ -308,5 +370,36 @@ describe('directory links', () => {
   it('links to the plain directory when no filters were carried', () => {
     expect(directorySearch('')).toBe('');
     expect(directoryHref('')).toBe('/directory');
+  });
+
+  it('carries the asset filter in directory links', () => {
+    expect(directorySearch('?q=health&phase=Open&asset=USDC')).toBe('q=health&phase=Open&asset=USDC');
+  });
+});
+
+describe('asset filtering', () => {
+  const items = [
+    directoryProgramme({ id: 'P1', name: 'Clinic grants', phase: 'Open', contributed: '100', createdLedger: 1 }),
+    directoryProgramme({ id: 'P2', name: 'School meals', phase: 'Open', contributed: '200', createdLedger: 2 }),
+    directoryProgramme({ id: 'P3', name: 'Clinic solar', phase: 'Settled', contributed: '300', createdLedger: 3 }),
+  ];
+  const assetsById = { P1: 'USDC', P2: 'XLM', P3: 'USDC' };
+
+  it('lists unique sorted assets seen in the directory', () => {
+    expect(availableAssets(items, assetsById)).toEqual(['USDC', 'XLM']);
+  });
+
+  it('combines asset filter with search and phase', () => {
+    expect(filterProgrammes(items, '', 'All', false, 'USDC', assetsById).map((p) => p.id)).toEqual(['P1', 'P3']);
+    expect(filterProgrammes(items, 'clinic', 'Open', false, 'USDC', assetsById).map((p) => p.id)).toEqual(['P1']);
+    expect(filterProgrammes(items, '', 'Open', false, 'XLM', assetsById).map((p) => p.id)).toEqual(['P2']);
+  });
+
+  it('updates phase counts for the selected asset', () => {
+    const counts = phaseCounts(items, '', 'USDC', assetsById);
+    expect(counts.All).toBe(2);
+    expect(counts.Open).toBe(1);
+    expect(counts.Settled).toBe(1);
+    expect(counts.Review).toBe(0);
   });
 });

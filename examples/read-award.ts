@@ -8,8 +8,7 @@
  */
 
 import { Client as ProgramClient } from "@milepost/program";
-
-const networkPassphrase = "Test SDF Network ; September 2015";
+import { network, run } from "./network.js";
 
 async function main() {
   const contractId = process.argv[2];
@@ -22,8 +21,8 @@ async function main() {
 
   const client = new ProgramClient({
     contractId,
-    networkPassphrase,
-    rpcUrl: "https://soroban-testnet.stellar.org",
+    networkPassphrase: network.passphrase,
+    rpcUrl: network.rpcUrl,
   });
 
   try {
@@ -38,8 +37,8 @@ async function main() {
     console.log(`  Tranches: ${award.tranches}`);
     console.log(`  Tranches released: ${award.tranches_released}`);
   } catch (err) {
-    console.error(`Award for ${recipient} not found or error:`, err);
+    throw new Error(`Could not read the award for ${recipient} from ${contractId}.`, { cause: err });
   }
 }
 
-main().catch(console.error);
+run(main);

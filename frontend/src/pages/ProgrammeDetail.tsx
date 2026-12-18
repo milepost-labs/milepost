@@ -18,14 +18,18 @@ import { DescriptionBand, MetadataPanel } from "../components/programme/Programm
 import { useProgrammeMetadata } from "../hooks/useProgrammeMetadata";
 import { AddToCalendar, AddressChip, Badge, Card, Deadline, List, ListRow, Notice, PageHead, SampleTag, StatTile } from "../components/ui";
 import { useSoroban } from "../context/useSoroban";
-import { useContractRead, useContractResult, useIndexedList, useProgramme, type ContractRead } from "../hooks";
+import { usePageTitle } from "../hooks/usePageTitle";
+import { useContractRead, useContractResult, useIndexedList, useProgramme, useProgrammePaused, type ContractRead } from "../hooks";
+import { useContractTokenBalance } from "../hooks/useProgrammeBalance";
 import { useLedgerCloseTime } from "../hooks/useLedgerCloseTime";
+import { useProgrammeAsset } from "../hooks/useProgrammeAsset";
+import { balanceDiscrepancy, expectedContractBalance } from "../lib/contractBalance";
 import { fetchProgrammes } from "../lib/indexer";
 import { directoryHref } from "../lib/programmeView";
 import { formatAmount, percentOf } from "../lib/amount";
 import { formatFigure, isSampleProgrammeId, programmeRouteState } from "../lib/programmeView";
 import { registryVerificationCopy } from "../lib/registryVerification";
-import { FIXTURE_ASSET_CODE, FIXTURE_PROGRAMMES, chainFor } from "../fixtures/programmes";
+import { FIXTURE_PROGRAMMES, chainFor } from "../fixtures/programmes";
 import { readFeeSwept, readNothingToSweep } from "../lib/sweepActions";
 import { fetchTokenName, parseTokenName } from "../lib/token";
 import { isRpcFailure } from "../lib/rpcHealth";
@@ -79,8 +83,6 @@ const timelineSteps: TimelineStep[] = [
   },
 ];
 
-/** The unit every amount on this page is labelled with. */
-const ASSET_LABEL = "XLM";
 const formatAddress = (address: string) =>
   `${address.slice(0, 8)}...${address.slice(-8)}`;
 
@@ -187,6 +189,8 @@ const ProgrammeDetailBody = ({ programmeId, programme, isDefault, isRegistered }
   // off and the page is filled from the fixture set instead, tagged Sample
   // data. This is decided before the reads so their `enabled` flags can use it.
   const isSample = isSampleProgrammeId(programmeId);
+  // Empty while the token name is loading: a figure with no unit beats a wrong one.
+  const asset = useProgrammeAsset(programmeId) ?? "";
 
   const config = useContractResult(() => programme.get_config(), [programme], {
     enabled: !isSample,
@@ -225,6 +229,11 @@ const ProgrammeDetailBody = ({ programmeId, programme, isDefault, isRegistered }
   const swept = useContractRead(() => programme.total_swept(), [programme], {
     enabled: !isSample,
   });
+  const contractBalance = useContractTokenBalance(
+    config.data?.token ?? null,
+    programmeId,
+    !isSample,
+  );
   const refetchPhase = phase.refetch;
 
   // The contract has no getter for "fee already sent", so ask it what a
@@ -305,7 +314,6 @@ const ProgrammeDetailBody = ({ programmeId, programme, isDefault, isRegistered }
     };
     // Deadlines are anchored to the page's clock; recomputing per tick keeps
     // the phase bar honest as time passes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isSample, sampleChain, sampleEntry, nowMs]);
 
   const sampleFigures: ProgrammeFigures | null = useMemo(() => {
@@ -364,7 +372,7 @@ const ProgrammeDetailBody = ({ programmeId, programme, isDefault, isRegistered }
     refunded.error ||
     swept.error
   );
-  const refetchMoney = () => {
+  const refetchMoney = useCallback(() => {
     if (isSample) return;
     budget.refetch();
     fee.refetch();
@@ -373,7 +381,18 @@ const ProgrammeDetailBody = ({ programmeId, programme, isDefault, isRegistered }
     released.refetch();
     refunded.refetch();
     swept.refetch();
-  };
+    contractBalance.refetch();
+  }, [
+    isSample,
+    budget.refetch,
+    fee.refetch,
+    contributed.refetch,
+    granted.refetch,
+    released.refetch,
+    refunded.refetch,
+    swept.refetch,
+    contractBalance.refetch,
+  ]);
 
   // Track when both core reads last settled together. Using state rather than
   // a ref so it drives a re-render when the chip's age label needs updating,
@@ -390,13 +409,15 @@ const ProgrammeDetailBody = ({ programmeId, programme, isDefault, isRegistered }
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setLastReadAt(Date.now());
     }
-    // We deliberately depend only on coreFetching so this fires when a fetch
-    // completes, not on every render. coreReady is stable once true.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [coreFetching, isSample]);
+    // coreReady is included so a read that settles after coreFetching has
+    // already gone false (data arriving on a later tick) still stamps the time.
+  }, [coreFetching, coreReady, isSample]);
 
   // Bumped after a creator write so the paused banner re-reads with the rest.
   const [chainVersion, setChainVersion] = useState(0);
+
+  // One shared read of `is_paused`, also used by the banner and the sheets.
+  const { paused } = useProgrammePaused(isSample ? null : programme, chainVersion);
 
   const handleRefetch = useCallback(() => {
     if (isSample) return;
@@ -405,8 +426,7 @@ const ProgrammeDetailBody = ({ programmeId, programme, isDefault, isRegistered }
     config.refetch();
     refetchMoney();
     setChainVersion((version) => version + 1);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase.refetch, config.refetch, isSample]);
+  }, [phase.refetch, config.refetch, isSample, refetchMoney]);
 
   const phaseName = phaseTag ?? "Loading";
   const activeDeadline = configData ? nextDeadline(configData, nowMs) : null;
@@ -422,6 +442,7 @@ const ProgrammeDetailBody = ({ programmeId, programme, isDefault, isRegistered }
   const displayName = isSample
     ? (sampleEntry?.name ?? "Programme detail")
     : (indexEntry?.name ?? "Programme detail");
+  usePageTitle(displayName);
   const createdLedger = isSample
     ? (sampleEntry?.createdLedger ?? null)
     : (indexEntry?.createdLedger ?? null);
@@ -465,8 +486,23 @@ const ProgrammeDetailBody = ({ programmeId, programme, isDefault, isRegistered }
       : [];
   }, [configData, nowMs]);
 
-  // Sample programmes pay in the sample asset; real ones in XLM for now.
-  const asset = isSample ? FIXTURE_ASSET_CODE : ASSET_LABEL;
+  // Expected balance held by the programme contract, derived from its counters.
+  const feeSweptKnown = !feeSweepOpen ? false : feeSwept.data;
+  const expectedBalance =
+    !isSample && figures !== null && feeSweptKnown !== null
+      ? expectedContractBalance({
+          totalContributed: figures.totalContributed,
+          fee: figures.fee,
+          totalReleased: figures.totalReleased,
+          totalRefunded: figures.totalRefunded ?? ZERO,
+          totalSwept: figures.totalSwept ?? ZERO,
+          feeSwept: feeSweptKnown,
+        })
+      : null;
+  const balanceCheck =
+    !isSample && contractBalance.data !== null && expectedBalance !== null
+      ? balanceDiscrepancy(contractBalance.data, expectedBalance)
+      : null;
   const deadlines = configData
     ? {
         apply: Number(configData.apply_deadline),
@@ -648,6 +684,7 @@ const ProgrammeDetailBody = ({ programmeId, programme, isDefault, isRegistered }
             refundsOpen={refundsOpen}
             refundable={refundable > ZERO ? formatAmount(refundable, { asset }) : null}
             verified={!isSample ? (isRegistered.error ? false : isRegistered.data) : true}
+            paused={paused}
             creator={config.data?.creator ?? null}
             onChanged={handleRefetch}
             sweep={{
@@ -750,6 +787,7 @@ const ProgrammeDetailBody = ({ programmeId, programme, isDefault, isRegistered }
           <Card title="Programme rules">
             <AsyncView {...configView} onRetry={configView.refetch} contract="program">
               {(value) => (
+                <>
                 <List className="programme-rules" label="Programme rules">
                   <ListRow
                     title="Creator"
@@ -780,7 +818,30 @@ const ProgrammeDetailBody = ({ programmeId, programme, isDefault, isRegistered }
                   {isSample ? (
                     <ListRow title="Asset" trailing={<span className="numeric">{asset}</span>} />
                   ) : (
-                    <ProgrammeAssetRules tokenAddress={value.token} />
+                    <>
+                      <ProgrammeAssetRules tokenAddress={value.token} />
+                      <ListRow
+                        title="Held by the contract"
+                        meta={
+                          expectedBalance !== null
+                            ? `Counters expect ${formatAmount(expectedBalance, { asset })}.`
+                            : undefined
+                        }
+                        trailing={
+                          contractBalance.loading ? (
+                            <span className="text-muted">Reading balance…</span>
+                          ) : contractBalance.error ? (
+                            <span className="text-muted">Could not read</span>
+                          ) : contractBalance.data !== null ? (
+                            <span className="numeric">
+                              {formatAmount(contractBalance.data, { asset })}
+                            </span>
+                          ) : (
+                            <span className="text-muted">—</span>
+                          )
+                        }
+                      />
+                    </>
                   )}
                   <ListRow
                     title="Reviewer votes needed"
@@ -804,6 +865,22 @@ const ProgrammeDetailBody = ({ programmeId, programme, isDefault, isRegistered }
                     <ListRow title="Deployment" meta={registryCopy.description} />
                   )}
                 </List>
+                {balanceCheck?.status === "mismatch" &&
+                  contractBalance.data !== null &&
+                  expectedBalance !== null && (
+                    <Notice tone="risk" role="alert" className="programme-balance-mismatch">
+                      <strong>Contract balance mismatch.</strong> The token contract holds{" "}
+                      <span className="numeric">
+                        {formatAmount(contractBalance.data, { asset })}
+                      </span>
+                      , while the programme counters expect{" "}
+                      <span className="numeric">
+                        {formatAmount(expectedBalance, { asset })}
+                      </span>
+                      .
+                    </Notice>
+                  )}
+                </>
               )}
             </AsyncView>
           </Card>
@@ -875,6 +952,8 @@ const ProgrammeDetailBody = ({ programmeId, programme, isDefault, isRegistered }
 const ProgrammeAddressGate = ({ programmeId, programme, isDefault }: Omit<ProgrammeDetailBodyProps, "isRegistered">) => {
   const { registry } = useSoroban();
   const location = useLocation();
+  // Neutral title until the body knows the programme's name (set below).
+  usePageTitle('Programme');
 
   // A sample has no contract to ask about: it goes straight to the body, which
   // fills it from the sample data.

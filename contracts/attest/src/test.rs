@@ -424,7 +424,6 @@ fn verify_rejects_an_unknown_id() {
 }
 
 mod proptests {
-    extern crate std;
 
     use super::*;
     use proptest::prelude::*;

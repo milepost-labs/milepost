@@ -15,6 +15,9 @@ export const STROOPS_PER_UNIT = 10_000_000n;
 /** Decimal places every Stellar asset uses. */
 export const DECIMALS = 7;
 
+/** The most stroops the contracts can hold: the `i128` maximum. */
+export const MAX_AMOUNT = (1n << 127n) - 1n;
+
 export interface FormatOptions {
   /**
    * Decimal places to show. Defaults to 2.
@@ -115,6 +118,7 @@ export function parseAmount(input: string): bigint {
     BigInt(whole.replaceAll(',', '')) * STROOPS_PER_UNIT +
     BigInt(fraction === '' ? '0' : fraction.padEnd(DECIMALS, '0'));
 
+  if (stroops > MAX_AMOUNT) throw new AmountError('Amount is too large');
   if (stroops === 0n) throw new AmountError('Amount must be greater than zero');
   return stroops;
 }

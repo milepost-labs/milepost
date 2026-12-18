@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { Buffer } from 'buffer';
 import { ProgrammeDetail } from './ProgrammeDetail';
 import { canonicalize, metadataHash } from '../lib/metadata';
 import { FIXTURE_PROGRAMMES } from '../fixtures/programmes';
+import { forgetPaused } from '../lib/paused';
+import { resetProgrammeAssetCache } from '../hooks/useProgrammeAsset';
 
 // Issue #342 — the programme detail page. One page shows a real programme's
 // on-chain reads (phase, money, config, registry), what each phase lets you do,
@@ -35,6 +37,31 @@ vi.mock('../context/useWallet', () => ({
 }));
 
 vi.mock('../context/useAnnouncer', () => ({ useAnnouncer: () => mocks.announce }));
+
+const hashChecks = vi.hoisted(() => [] as Promise<unknown>[]);
+
+vi.mock('../lib/metadata', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/metadata')>();
+  const tracked = <T,>(check: Promise<T>) => {
+    hashChecks.push(check);
+    return check;
+  };
+  return {
+    ...actual,
+    resolveMetadata: (...args: Parameters<typeof actual.resolveMetadata>) => tracked(actual.resolveMetadata(...args)),
+    checkDocumentText: (...args: Parameters<typeof actual.checkDocumentText>) =>
+      tracked(actual.checkDocumentText(...args)),
+  };
+});
+
+// The hash check runs on crypto.subtle, which is slow on a loaded machine.
+// Await that work itself instead of racing it against findByText.
+async function hashChecked() {
+  await vi.waitFor(() => expect(hashChecks.length).toBeGreaterThan(0));
+  await act(async () => {
+    await Promise.all(hashChecks.splice(0));
+  });
+}
 
 function unwrap<T>(value: T) {
   return Promise.resolve({ result: { unwrap: () => value } });
@@ -112,10 +139,26 @@ vi.mock('../lib/indexer', async (importOriginal) => ({
 }));
 
 const tokenNameMock = vi.hoisted(() => vi.fn(async () => ({ result: 'native' })));
+const contractBalanceState = vi.hoisted(() => ({
+  data: 80000000000n as bigint | null,
+  loading: false,
+  fetching: false,
+  error: null as Error | null,
+  archived: false,
+  refetch: vi.fn(),
+}));
 
 vi.mock('../lib/token', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/token')>()),
   fetchTokenName: tokenNameMock,
+}));
+
+vi.mock('../hooks/useProgrammeBalance', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../hooks/useProgrammeBalance')>()),
+  useContractTokenBalance: (_token: string | null, _contractAddress: string | null, enabled: boolean) =>
+    enabled
+      ? contractBalanceState
+      : { data: null, loading: false, fetching: false, error: null, archived: false, refetch: vi.fn() },
 }));
 
 function renderProgramme(path: string) {
@@ -133,6 +176,10 @@ function renderProgramme(path: string) {
 const moneyReady = () => screen.findByText('Budget 7,920.00 XLM');
 
 beforeEach(() => {
+  // The paused flag is cached per programme for a few seconds; start each test fresh.
+  forgetPaused();
+  resetProgrammeAssetCache();
+  hashChecks.length = 0;
   // The description store answers "none here" unless a test says otherwise.
   vi.stubGlobal('fetch', async () => new Response('{}', { status: 404 }));
   programme = makeProgramme();
@@ -141,6 +188,10 @@ beforeEach(() => {
   mocks.address = VIEWER;
   mocks.announce.mockClear();
   tokenNameMock.mockClear();
+  contractBalanceState.data = 80000000000n;
+  contractBalanceState.loading = false;
+  contractBalanceState.error = null;
+  contractBalanceState.refetch.mockClear();
 });
 
 afterEach(() => {
@@ -203,6 +254,26 @@ describe('ProgrammeDetail — a deployed programme', () => {
     expect(await screen.findByLabelText('Document address')).toBeTruthy();
     // Renders the whole page with every read; slow on a loaded CI runner.
   }, 20_000);
+
+  it('titles the browser tab with the programme name once it is read', async () => {
+    indexed = [{ id: REAL_ID, name: 'Riverside horticulture grants', creator: null, createdLedger: 4811204 }];
+    renderProgramme(`/programme/${REAL_ID}`);
+
+    await screen.findByRole('heading', { name: 'Riverside horticulture grants' });
+    await waitFor(() => expect(document.title).toBe('Riverside horticulture grants · Milepost'));
+  });
+
+  it('uses a neutral tab title while the programme is still being checked', async () => {
+    let answer!: (value: { result: boolean }) => void;
+    registry.is_programme.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+    renderProgramme(`/programme/${REAL_ID}`);
+
+    await screen.findByText('Checking this address');
+    expect(document.title).toBe('Programme · Milepost');
+
+    answer({ result: true });
+    await moneyReady();
+  });
 
   it('offers no calendar for a sample programme, whose dates are made up', async () => {
     renderProgramme(`/programme/${FIXTURE_PROGRAMMES[0].id}`);
@@ -505,6 +576,7 @@ describe('ProgrammeDetail — the description', () => {
     const hash = await commitTo(doc);
     const fetchMock = stubFetch(canonicalize(doc));
     renderProgramme(`/programme/${REAL_ID}`);
+    await hashChecked();
 
     expect(await screen.findByText(doc.description)).toBeTruthy();
     expect(screen.getByText(/Written by the creator, checked against the hash on the chain/)).toBeTruthy();
@@ -522,6 +594,7 @@ describe('ProgrammeDetail — the description', () => {
     await commitTo(doc);
     stubFetch(canonicalize({ ...doc, description: 'Someone else’s words.' }));
     renderProgramme(`/programme/${REAL_ID}`);
+    await hashChecked();
 
     expect(await screen.findByText(/Refused: the document doesn’t match/)).toBeTruthy();
     expect(screen.queryByText('Someone else’s words.')).toBeNull();
@@ -537,6 +610,7 @@ describe('ProgrammeDetail — the description', () => {
       'https://example.org/down.json': () => new Response('', { status: 500 }),
     });
     renderProgramme(`/programme/${REAL_ID}`);
+    await hashChecked();
 
     expect(await screen.findByText(/has no document for this hash/)).toBeTruthy();
     const field = screen.getByLabelText('Document address');
@@ -546,10 +620,12 @@ describe('ProgrammeDetail — the description', () => {
     };
 
     go('https://example.org/grants.json');
+    await hashChecked();
     expect(await screen.findByText(/This document hashes to the programme’s commitment/)).toBeTruthy();
     expect(screen.getByText('amina@example.org')).toBeTruthy();
 
     go('https://example.org/changed.json');
+    await hashChecked();
     expect(await screen.findByText(/Refused: the document doesn’t match/)).toBeTruthy();
 
     go('https://example.org/broken.json');
@@ -564,5 +640,60 @@ describe('ProgrammeDetail — the description', () => {
     programme.get_config.mockImplementation(() => unwrap(makeConfig({ metadata_hash: Buffer.alloc(32) })));
     renderProgramme(`/programme/${REAL_ID}`);
     expect(await screen.findByText(/No description was committed/)).toBeTruthy();
+  });
+});
+
+describe('ProgrammeDetail — contract held balance', () => {
+  it('shows the live contract balance beside what the counters expect, with no warning when they match', async () => {
+    contractBalanceState.data = 80000000000n;
+    renderProgramme(`/programme/${REAL_ID}`);
+    await moneyReady();
+
+    const rules = screen.getByRole('list', { name: 'Programme rules' });
+    expect(within(rules).getByText('Held by the contract')).toBeTruthy();
+    expect(within(rules).getByText('8,000.00 XLM')).toBeTruthy();
+    expect(within(rules).getByText('Counters expect 8,000.00 XLM.')).toBeTruthy();
+    expect(screen.queryByText(/Contract balance mismatch/)).toBeNull();
+  });
+
+  it('shows a risk warning naming both figures when the held balance differs beyond dust', async () => {
+    contractBalanceState.data = 75000000000n;
+    renderProgramme(`/programme/${REAL_ID}`);
+    await moneyReady();
+
+    const mismatch = await screen.findByText(/Contract balance mismatch/);
+    const alert = mismatch.closest('[role="alert"]');
+    expect(alert).toBeTruthy();
+    expect(alert?.textContent).toContain('7,500.00 XLM');
+    expect(alert?.textContent).toContain('8,000.00 XLM');
+  });
+});
+
+describe('ProgrammeDetail — the programme asset', () => {
+  afterEach(() => {
+    tokenNameMock.mockImplementation(async () => ({ result: 'native' }));
+  });
+
+  it('names a non-native token beside the amounts', async () => {
+    tokenNameMock.mockImplementation(async () => ({ result: `USDC:GB${'B'.repeat(54)}` }));
+    renderProgramme(`/programme/${REAL_ID}`);
+
+    expect(await screen.findByText('Budget 7,920.00 USDC')).toBeTruthy();
+    const rules = screen.getByRole('list', { name: 'Programme rules' });
+    expect(within(rules).getByText('8,000.00 USDC')).toBeTruthy();
+    expect(screen.queryByText('Budget 7,920.00 XLM')).toBeNull();
+  });
+
+  it('shows figures with no unit while the asset is loading', async () => {
+    tokenNameMock.mockImplementation(() => new Promise<{ result: string }>(() => {}));
+    renderProgramme(`/programme/${REAL_ID}`);
+
+    expect(await screen.findByText('Budget 7,920.00')).toBeTruthy();
+    const funding = screen.getByRole('region', { name: 'Programme funding summary' });
+    expect(await within(funding).findByText('8,000')).toBeTruthy();
+    expect(within(funding).queryByText('XLM')).toBeNull();
+    expect(within(funding).queryByText('USDC')).toBeNull();
+    const rules = screen.getByRole('list', { name: 'Programme rules' });
+    expect(within(rules).getByText('8,000.00')).toBeTruthy();
   });
 });

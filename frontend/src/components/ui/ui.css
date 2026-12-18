@@ -21,7 +21,7 @@
   /* Touch targets below this are unreliable on a phone. */
   min-height: 44px;
 }
-.ui-button--sm { padding: 0 var(--space-4); font-size: var(--text-sm); min-height: 36px; }
+.ui-button--sm { padding: 0 var(--space-4); font-size: var(--text-sm); min-height: var(--tap-min); }
 .ui-button--full { width: 100%; }
 .ui-button:disabled,
 .ui-button[aria-disabled='true'] {
@@ -404,6 +404,12 @@
   color: var(--ink);
   background: var(--bg-sunken);
 }
+.copy-button__error {
+  margin-inline-start: var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
 .copy-button--copied {
   color: var(--accent);
   background: var(--accent-soft);
@@ -468,8 +474,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  /* A tap target, like the copy button beside it. */
+  width: var(--tap-min);
+  height: var(--tap-min);
   border-radius: var(--radius-sm);
   color: var(--text-muted);
   text-decoration: none;
@@ -589,7 +596,7 @@
   line-height: var(--leading-body);
 }
 .ui-notice > svg { width: 19px; height: 19px; flex: none; margin-top: 1px; }
-.ui-notice__body { min-width: 0; }
+.ui-notice__body { min-width: 0; overflow-wrap: anywhere; }
 .ui-notice__body strong, .ui-notice__body b { font-weight: var(--weight-semibold); }
 .ui-notice--info { background: var(--bg-sunken); }
 .ui-notice--info > svg { color: var(--ink-muted); }

@@ -11,10 +11,11 @@ import { FinalizeAwards } from './FinalizeAwards';
 // the payee that mode needs, following the contract's rules per mode.
 
 // Hoisted: the vi.hoisted/vi.mock factories below read these before module code runs.
-const { ADDRESS, AWARDED, APPLICANT, PAYEE, WALLET, REAL_ID, POLICY_ID } = vi.hoisted(() => ({
+const { ADDRESS, AWARDED, APPLICANT, NEXT_APPLICANT, PAYEE, WALLET, REAL_ID, POLICY_ID } = vi.hoisted(() => ({
   ADDRESS: `GFIN${'A'.repeat(52)}`,
   AWARDED: `GAWD${'B'.repeat(52)}`,
   APPLICANT: `GAPP${'C'.repeat(52)}`,
+  NEXT_APPLICANT: `GNXT${'H'.repeat(52)}`,
   PAYEE: `GPAY${'D'.repeat(52)}`,
   WALLET: `CWAL${'E'.repeat(52)}`,
   REAL_ID: `CREA${'F'.repeat(52)}`,
@@ -105,10 +106,11 @@ function application(applicant: string, overrides: { finalized?: boolean; votes?
 }
 
 function makeProgramme() {
+  let totalGranted = 3_000_000_000n;
   return {
     options: { contractId: REAL_ID },
     is_paused: vi.fn(async () => ({ result: false })),
-    total_granted: vi.fn(async () => ({ result: 3_000_000_000n })),
+    total_granted: vi.fn(async () => ({ result: totalGranted })),
     budget: vi.fn(() => ok(10_000_000_000n)),
     get_config: vi.fn(() =>
       ok({
@@ -127,10 +129,15 @@ function makeProgramme() {
       ok({ recipient, granted: 3_000_000_000n, mode: { tag: 'Allocated' }, payee: recipient, tranches: 3 }),
     ),
     is_payee: vi.fn(async () => ({ result: true })),
-    finalize: vi.fn(() => ({
-      signAndSend: vi.fn(async () => ({
-        result: { unwrap: () => ({ recipient: APPLICANT, granted: 1_500_000_000n, mode: { tag: 'Allocated' }, payee: APPLICANT, tranches: 3 }) },
-      })),
+    finalize: vi.fn(({ applicant, payee, mode }: { applicant: string; payee: string; mode: { tag: string } }) => ({
+      signAndSend: vi.fn(async () => {
+        totalGranted += 1_500_000_000n;
+        return {
+          result: {
+            unwrap: () => ({ recipient: applicant, granted: 1_500_000_000n, mode, payee, tranches: 3 }),
+          },
+        };
+      }),
     })),
   };
 }
@@ -157,7 +164,7 @@ async function addApplicant(address = APPLICANT) {
   await screen.findByText('Finalized · Allocated');
   fireEvent.change(screen.getByLabelText('Applicant address'), { target: { value: address } });
   fireEvent.click(screen.getByRole('button', { name: 'Add applicant' }));
-  const row = (await screen.findByText('Added here')).closest('tr')!;
+  const row = (await screen.findByTitle(address)).closest('tr')!;
   await within(row).findByText('150', { selector: 'b' });
   return row;
 }
@@ -238,6 +245,45 @@ describe('FinalizeAwards — the sheet', () => {
       mode: { tag: 'Allocated', values: undefined },
     });
     expect(mocks.announce).toHaveBeenCalledWith('Award finalized at 150 XLM.');
+  });
+
+  it('finalizes one applicant, then opens the next unfinalized row with a fresh budget and reset mode', async () => {
+    renderPage();
+    await addApplicant(APPLICANT);
+    const nextInOrder = await addApplicant(NEXT_APPLICANT);
+    const firstRowFinalize = within(nextInOrder).getByRole('button', { name: 'Finalize' });
+    await waitFor(() => expect((firstRowFinalize as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(firstRowFinalize);
+
+    let sheet = await screen.findByRole('dialog');
+    fireEvent.click(within(sheet).getByRole('radio', { name: /Open/ }));
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Finalize award' }));
+    await within(sheet).findByText('Award finalized');
+    expect(programme.finalize).toHaveBeenNthCalledWith(1, {
+      applicant: NEXT_APPLICANT,
+      payee: NEXT_APPLICANT,
+      mode: { tag: 'Open', values: undefined },
+    });
+
+    const budgetReadsBeforeNext = programme.budget.mock.calls.length;
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Next applicant' }));
+    await waitFor(() =>
+      expect(
+        (within(screen.getByRole('dialog')).getByRole('radio', { name: /Allocated/ }) as HTMLInputElement).checked,
+      ).toBe(true),
+    );
+    sheet = screen.getByRole('dialog');
+    await waitFor(() => expect(programme.budget.mock.calls.length).toBeGreaterThan(budgetReadsBeforeNext));
+    expect((within(sheet).getByRole('radio', { name: /Allocated/ }) as HTMLInputElement).checked).toBe(true);
+    expect(within(sheet).getByText('400 XLM')).toBeTruthy();
+
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Finalize award' }));
+    await within(sheet).findByText('Award finalized');
+    expect(programme.finalize).toHaveBeenNthCalledWith(2, {
+      applicant: APPLICANT,
+      payee: APPLICANT,
+      mode: { tag: 'Allocated', values: undefined },
+    });
   });
 
   it('needs a payee this programme verified for Direct', async () => {

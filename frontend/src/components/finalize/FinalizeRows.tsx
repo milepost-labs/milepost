@@ -82,7 +82,7 @@ function RowView({
           : null);
     action = (
       <span className="fin-row__act">
-        <Button size="sm" disabled={Boolean(why)} onClick={() => ctx.onFinalize(applicant, award)}>
+        <Button disabled={Boolean(why)} onClick={() => ctx.onFinalize(applicant, award)}>
           Finalize
         </Button>
         {why && <DisabledReason>{why}</DisabledReason>}
