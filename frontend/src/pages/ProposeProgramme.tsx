@@ -130,6 +130,7 @@ export const ProposeProgramme = () => {
             />
             <Field
               label="Rough budget"
+              // eslint-disable-next-line milepost/no-literal-xlm-unit -- existing use: a proposal has no programme asset yet; rewording it is out of scope for #844
               placeholder="e.g. 25,000 XLM"
               value={d.amount}
               onChange={(e) => set({ amount: e.target.value })}

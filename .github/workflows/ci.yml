@@ -360,9 +360,17 @@ jobs:
       - name: Install
         run: npm ci --prefix frontend
 
+      # The local lint rules' own tests, so a rule that stops reporting
+      # anything fails here rather than passing every pull request silently.
+      - name: Test the app's local lint rules
+        run: npm run test:lint-rules --prefix frontend
+
       # Includes the no-restricted-syntax rule in frontend/eslint.config.js that
-      # rejects networks.testnet and testnet URLs outside src/config/ and tests.
-      - name: Lint, including no testnet literals outside the network setting
+      # rejects networks.testnet and testnet URLs outside src/config/ and tests,
+      # and milepost/no-literal-xlm-unit (frontend/eslint-rules/), which rejects
+      # a literal "XLM" as a programme amount's unit outside the allowlisted
+      # fee, native-balance and Friendbot files.
+      - name: Lint, including no testnet literals and no literal XLM amount units
         run: npm run lint --prefix frontend
 
       # VITE_NETWORK=mainnet with placeholder ids, then fails if any address or

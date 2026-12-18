@@ -413,6 +413,7 @@ export function ContributeSheet({
           >
             {tx.estimatedFee !== null && (
               <p className="contribute__aside numeric">
+                {/* eslint-disable-next-line milepost/no-literal-xlm-unit -- the network fee is always paid in XLM */}
                 Estimated network fee: {formatAmount(tx.estimatedFee, { asset: 'XLM' })}
               </p>
             )}
