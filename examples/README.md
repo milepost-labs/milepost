@@ -15,7 +15,7 @@ Each script runs with `npx tsx` and prints a result. No funded keys needed for r
 
 | Script | Package | What it does |
 |---|---|---|
-| `list-programme.ts` | `@milepost/registry` | Lists a programme's config from the registry |
+| `list-programme.ts` | `@milepost/registry` | Prints the registry's config, then every programme it has deployed (`programme_address(0..nonce)`) |
 | `read-award.ts` | `@milepost/program` | Reads an award's details (mode, granted amount, tranches) — requires a programme contract address |
 | `verify-attestation.ts` | `@milepost/attest` | Verifies an attestation exists for a subject |
 | `read-standing.ts` | `@milepost/record` | Reads a recipient's standing from the record contract |
@@ -35,7 +35,37 @@ MILEPOST_SECRET_KEY=<secret> npx tsx contribute.ts <programme_id> <amount> --dry
 
 The read-only scripts and `follow-events.ts` need no funded key. `contribute.ts` reads the signing secret only from `MILEPOST_SECRET_KEY`; it is never accepted as an argument. Amounts are human-readable asset units with up to seven decimal places. `--dry-run` builds and simulates the transaction but does not sign or send it.
 
-The network defaults to the app's testnet setting. To target mainnet, provide the same `VITE_NETWORK=mainnet`, `VITE_MAINNET_RPC_URL`, `VITE_MAINNET_INDEXER_URL`, `VITE_MAINNET_REGISTRY_ID`, `VITE_MAINNET_ATTEST_ID`, `VITE_MAINNET_RECORD_ID` and `VITE_MAINNET_POLICY_ID` environment values used by the app. A programme id is always supplied explicitly because every programme has its own contract address.
+## Choosing the network
+
+The scripts read the network from the same environment variables as the app (`frontend/src/config/networkSettings.ts`). With nothing set they use testnet: its passphrase, `https://soroban-testnet.stellar.org` and the testnet contract ids.
+
+| Variable | Network | Effect |
+|---|---|---|
+| `VITE_SOROBAN_RPC_URL` | testnet | Another testnet RPC, e.g. a local one at `http://localhost:8000` |
+| `VITE_NETWORK=mainnet` | mainnet | Switches to mainnet and its passphrase. All six variables below are then required |
+| `VITE_MAINNET_RPC_URL` | mainnet | The RPC URL, https only |
+| `VITE_MAINNET_INDEXER_URL` | mainnet | The index URL, https only |
+| `VITE_MAINNET_REGISTRY_ID`, `VITE_MAINNET_ATTEST_ID`, `VITE_MAINNET_RECORD_ID`, `VITE_MAINNET_POLICY_ID` | mainnet | The singleton contract ids, each a valid `C…` contract id |
+
+The passphrase always follows `VITE_NETWORK`, so it can't disagree with the contract ids. A missing or malformed mainnet value stops the script before it calls anything, naming the variable.
+
+```sh
+VITE_SOROBAN_RPC_URL=http://localhost:8000 npx tsx list-programme.ts
+VITE_NETWORK=mainnet VITE_MAINNET_RPC_URL=https://… VITE_MAINNET_REGISTRY_ID=C… … npx tsx list-programme.ts
+```
+
+A programme id is always supplied explicitly, because every programme has its own contract address.
+
+## Exit codes
+
+Every script exits `0` when it did what it says and `1` when it fails, for example when the RPC can't be reached, a contract or award is missing, or an argument is bad. On failure it prints `Error: …` (and `Cause: …` when there is one) to stderr, so a shell or CI step can rely on the exit code:
+
+```sh
+$ npx tsx read-award.ts CAAQ…C526 GAAZ…CWN7; echo "exit=$?"
+Error: Could not read the award for GAAZ…CWN7 from CAAQ…C526.
+Cause: Transaction simulation failed: "HostError: Error(Storage, MissingValue)"
+exit=1
+```
 
 `follow-events.ts` starts at the RPC's oldest retained ledger, prints each decoded event once, then polls the cursor for new events until stopped with Ctrl-C. Older events outside the RPC retention window are unavailable.
 

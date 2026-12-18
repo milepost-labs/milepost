@@ -8,7 +8,7 @@
  */
 
 import { Client as ProgramClient } from "@milepost/program";
-import { network } from "./network.js";
+import { network, run } from "./network.js";
 
 async function main() {
   const contractId = process.argv[2];
@@ -37,8 +37,8 @@ async function main() {
     console.log(`  Tranches: ${award.tranches}`);
     console.log(`  Tranches released: ${award.tranches_released}`);
   } catch (err) {
-    console.error(`Award for ${recipient} not found or error:`, err);
+    throw new Error(`Could not read the award for ${recipient} from ${contractId}.`, { cause: err });
   }
 }
 
-main().catch(console.error);
+run(main);

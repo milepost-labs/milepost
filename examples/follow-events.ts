@@ -6,7 +6,7 @@
 
 import { Buffer } from 'node:buffer';
 import { rpc, scValToNative } from '@milepost/program';
-import { network } from './network.js';
+import { network, run } from './network.js';
 
 const PAGE_SIZE = 200;
 const POLL_INTERVAL_MS = 5_000;
@@ -69,7 +69,4 @@ async function main() {
   }
 }
 
-main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : String(error));
-  process.exitCode = 1;
-});
+run(main);
