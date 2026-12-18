@@ -7,19 +7,38 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
+    "check:design-system": "node scripts/check-design-system.mjs",
     "test:design-system": "node --test scripts/check-design-system.test.mjs",
+    "check:sample-tags": "node scripts/check-sample-tags.mjs",
+    "check:mainnet-build": "bash scripts/check-mainnet-build.sh",
+    "test:sample-tags": "node --test scripts/check-sample-tags.test.mjs",
+    "check:csp": "node scripts/check-csp.mjs",
+    "test:csp": "node --test scripts/check-csp.test.mjs",
+    "check:all": "node scripts/check-all.mjs",
+    "test:check-all": "node --test scripts/check-all.test.mjs",
     "test": "vitest run",
+    "test:a11y": "vitest run src/test/accessibility.test.tsx",
     "test:coverage": "vitest run --coverage",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "screenshots": "playwright test",
+    "screenshots:update": "playwright test --update-snapshots",
+    "build:sheets": "vite build --config tests/sheets/vite.config.ts",
+    "screenshots:sheets": "playwright test --config playwright.sheets.config.ts",
+    "screenshots:sheets:update": "playwright test --config playwright.sheets.config.ts --update-snapshots",
+    "build:browser": "tsc -b && VITE_FIXTURES=1 VITE_INDEXER_URL=/index vite build --outDir dist-signed-in && VITE_INDEXER_URL=/index vite build --outDir dist-signed-out",
+    "test:browser": "playwright test --config playwright.browser.config.ts"
   },
   "dependencies": {
-    "@fontsource/inter": "^5.3.0",
+    "@fontsource-variable/bricolage-grotesque": "^5.3.2",
+    "@fontsource-variable/instrument-sans": "^5.3.1",
+    "@fontsource/ibm-plex-mono": "^5.3.2",
     "@milepost/attest": "^0.1.1",
     "@milepost/policy-spend": "^0.1.1",
     "@milepost/program": "^0.1.1",
     "@milepost/record": "^0.1.1",
     "@milepost/registry": "^0.1.1",
     "@stellar/freighter-api": "^6.0.1",
+    "@vercel/blob": "2.8.2",
     "buffer": "6.0.3",
     "lucide-react": "^1.31.0",
     "react": "^19.2.8",
@@ -28,6 +47,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "1.47.2",
     "@testing-library/dom": "^10.4.1",
     "@testing-library/react": "^16.3.2",
     "@types/node": "^24.13.3",
@@ -35,6 +55,7 @@
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.4",
     "@vitest/coverage-v8": "^4.1.11",
+    "axe-core": "^4.14.0",
     "eslint": "^10.8.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.3",
@@ -46,6 +67,9 @@
     "vitest": "^4.1.11"
   },
   "overrides": {
-    "axios": "1.20.0"
+    "axios": "1.20.0",
+    "@vercel/cli-config": {
+      "zod": "4.6.6"
+    }
   }
 }

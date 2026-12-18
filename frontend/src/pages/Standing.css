@@ -8,67 +8,6 @@
 
 /* ── Page heading ───────────────────────────────────────────────────────── */
 
-.standing-head {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.standing-head h1 {
-  margin: 0;
-  font-size: var(--text-h1);
-  letter-spacing: var(--tracking-heading);
-  font-weight: var(--weight-extrabold);
-}
-
-.standing-head__lede {
-  margin: 0;
-  font-size: var(--text-base);
-  line-height: var(--leading-body);
-  color: var(--text-muted);
-  max-width: 62ch;
-}
-
-.standing-section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-}
-
-/* ── Section pills ──────────────────────────────────────────────────────── */
-
-.standing-nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-}
-
-.standing-nav__pill {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: var(--tap-min);
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-full);
-  background: var(--surface);
-  color: var(--text);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-bold);
-  text-decoration: none;
-}
-
-.standing-nav__pill:hover {
-  background: var(--surface-raised);
-}
-
-.standing-nav__pill--on,
-.standing-nav__pill--on:hover {
-  background: var(--text);
-  color: var(--bg);
-}
-
-/* ── Standing panel ─────────────────────────────────────────────────────── */
-
 .standing-panel {
   display: flex;
   flex-direction: column;
@@ -83,171 +22,218 @@
   max-width: 66ch;
 }
 
-.standing-stats {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--grid-min-card)), 1fr));
-  gap: var(--space-3);
+.standing-viewer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-4);
 }
 
-.standing-stat {
+.standing-viewer__who {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-height: var(--tap-min);
+}
+
+.standing-viewer__actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.standing-viewer__label {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+  color: var(--text-muted);
+}
+
+/* ── Address lookup ─────────────────────────────────────────────────────── */
+
+.standing-lookup {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-4);
   padding: var(--space-5);
   background: var(--surface);
   border-radius: var(--radius-card);
 }
 
-.standing-stat__figure {
-  font-size: var(--text-xl);
-  font-weight: var(--weight-semibold);
-}
-
-.standing-stat__label {
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-}
-
-/* ── TTL row ────────────────────────────────────────────────────────────── */
-
-.standing-ttl {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-3) var(--space-4-5);
-  padding: var(--space-4-5);
-  background: var(--surface);
-  border-radius: var(--radius-card);
-}
-
-/* Distinct fill, not a border: under 30 days the row is unmissable. */
-.standing-ttl--low {
-  background: var(--warning-soft);
-}
-
-.standing-ttl__copy {
+.standing-lookup__copy {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
-  flex: 1;
-  min-width: var(--grid-min-card);
 }
 
-.standing-ttl__title {
-  font-size: var(--text-md);
+.standing-lookup__title {
+  margin: 0;
+  font-size: var(--text-lg);
   font-weight: var(--weight-bold);
 }
 
-.standing-ttl__sub {
-  font-size: var(--text-caption);
+.standing-lookup__desc {
+  margin: 0;
+  max-width: 66ch;
+  font-size: var(--text-sm);
   line-height: var(--leading-body);
   color: var(--text-muted);
 }
 
-/* Two classes so this beats the shared primary button's accent fill. */
-.standing-ttl .standing-ttl__button {
-  background: var(--text);
-  color: var(--bg);
-  border-radius: var(--radius-full);
+.standing-lookup__row {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-3);
 }
 
-.standing-ttl__error {
-  flex-basis: 100%;
-}
-
-.standing-sample {
-  align-self: flex-start;
-  padding: var(--space-1) var(--space-2);
-  border: 1px dashed var(--locked);
-  border-radius: var(--radius-full);
-  font-size: var(--text-xs);
-  color: var(--text-muted);
+/* Grows to fill the row, and never narrower than a card column. */
+.standing-lookup__field {
+  flex: 1;
+  min-width: var(--grid-min-card);
 }
 
 /* ── Signed out ─────────────────────────────────────────────────────────── */
 
-.standing-signout {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--grid-min-card)), 1fr));
-  gap: var(--space-5-5) var(--space-6-5);
-  align-items: center;
-  padding: var(--space-6);
-  background: var(--surface);
-  border-radius: var(--radius-hero-lg);
-}
-
-.standing-signout__copy {
+.standing-root {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-1);
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-row);
+  background: var(--surface);
 }
 
-.standing-signout__copy h2 {
-  margin: 0;
-  font-size: var(--text-xl);
-  letter-spacing: var(--tracking-title);
-  font-weight: var(--weight-extrabold);
-}
-
-.standing-signout__copy p {
-  margin: 0;
-  font-size: var(--text-md);
-  line-height: var(--leading-relaxed);
+.standing-root__label {
+  font-size: var(--text-caption);
   color: var(--text-muted);
 }
 
-.standing-signout__actions {
+.standing-root__value {
+  overflow-wrap: anywhere;
+  font-size: var(--text-sm);
+}
+
+.standing-history {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.standing-history__intro {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+  color: var(--text-muted);
+}
+
+.standing-history__actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-3);
 }
 
-.standing-signout__actions .ui-button {
-  border-radius: var(--radius-full);
-}
-
-.standing-signout__browse {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: var(--tap-min);
-  padding: var(--space-3) var(--space-5-5);
-  border-radius: var(--radius-full);
-  background: var(--surface-raised);
-  color: var(--text);
-  font-size: var(--text-base);
-  font-weight: var(--weight-bold);
-  text-decoration: none;
-}
-
-.standing-signout__browse:hover {
-  opacity: 1;
-}
-
-.standing-signout__list {
+.standing-history__result {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  padding: var(--space-4);
+  border-radius: var(--radius-row);
+  background: var(--surface);
 }
 
-.standing-signout__list li {
+.standing-history__result p {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+
+.standing-history__roots {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
-  padding: var(--space-4);
-  background: var(--bg);
-  border-radius: var(--radius-row);
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
 }
 
-.standing-signout__list li span:first-child {
-  font-size: var(--text-md);
-  font-weight: var(--weight-bold);
-}
-
-.standing-signout__list li span:last-child {
+.standing-history__roots dt {
   font-size: var(--text-caption);
   color: var(--text-muted);
+}
+
+.standing-history__roots dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--text-sm);
+}
+
+/* How long the record stays alive: a sunken panel, the days left as a bar,
+   and the extension anyone can pay for. */
+.standing-life {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-6);
+  border-radius: var(--radius-band);
+  background: var(--bg-raised);
+}
+
+.standing-life--low {
+  background: var(--warning-soft);
+}
+
+.standing-life h3 {
+  margin: 0;
+  font-size: var(--text-panel);
+}
+
+.standing-life__text {
+  margin: 0;
+  max-width: 62ch;
+  color: var(--ink-muted);
+}
+
+.standing-life__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-5);
+  margin-top: var(--space-2);
+}
+
+.standing-life__meter-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  flex: 1 1 14rem;
+  min-width: 0;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.standing-life__meter {
+  display: block;
+  height: 10px;
+  border-radius: var(--radius-pill);
+  background: var(--line);
+  overflow: hidden;
+}
+
+.standing-life__meter i {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+}
+
+.standing-life__note {
+  margin: 0;
+  font-size: var(--text-caption);
+  color: var(--ink-muted);
+}
+
+.standing-stats {
+  margin-bottom: 0;
 }

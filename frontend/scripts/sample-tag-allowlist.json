@@ -1,0 +1,6 @@
+[
+  {
+    "file": "src/components/landing/RoadDemo.tsx",
+    "reason": "Landing illustration: the hero's road walks through one made-up award to show the mechanism, and is labelled \"Example\" above it. Nothing in it claims to be chain state."
+  }
+]

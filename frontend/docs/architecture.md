@@ -1,6 +1,6 @@
 # Frontend Architecture Guide
 
-This guide explains how data flows through the Milepost frontend, which hooks to use, how writes work, and what the tests guard. It is the engineering map; `CLAUDE.md` is the design brief.
+This guide explains how data flows through the Milepost frontend, which hooks to use, how writes work, and what the tests guard. It is the engineering map; `PROJECT.md` is the design brief.
 
 ---
 
@@ -159,7 +159,7 @@ Routes are defined in `src/routes.ts` and rendered in `src/App.tsx`.
 | `/admin/payees` | PayeeManagement | Yes (admin) |
 | `/keepalive` | Keepalive | Yes |
 
-Providers wrap in order: `ThemeProvider` → `WalletProvider` → `SorobanProvider` → `ErrorBoundary` → `Router`.
+Providers wrap in order: `ThemeProvider` → `WalletProvider` → `ErrorBoundary` → `Router`. `SorobanProvider` wraps each app route's page (see `inSoroban` in `App.tsx`) rather than the root, so the landing page loads no Stellar SDK code.
 
 ---
 
@@ -196,4 +196,4 @@ Key test files:
 ## Linked from
 
 - [README.md](../README.md)
-- [CLAUDE.md](./CLAUDE.md) (design brief)
+- [PROJECT.md](../PROJECT.md) (project and design brief)

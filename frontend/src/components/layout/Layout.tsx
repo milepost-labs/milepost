@@ -2,7 +2,9 @@ import React, { useEffect, useRef } from 'react';
 import { Navbar } from './Navbar';
 import { Outlet, useLocation } from 'react-router-dom';
 import { AnnouncerProvider } from '../../context/AnnouncerContext';
+import { RestoreConsentHost } from '../state/RestoreConsent';
 import { useAnnouncer } from '../../context/useAnnouncer';
+import { ErrorBoundary } from '../ErrorBoundary';
 import { OfflineBanner } from './OfflineBanner';
 import './Layout.css';
 
@@ -54,6 +56,10 @@ const NavigationFocusManager: React.FC = () => {
 };
 
 export const Layout: React.FC = () => {
+  // The landing page runs edge to edge: its bands are full-bleed and each
+  // section sets its own measure. Every other page sits in the shared column.
+  const { pathname } = useLocation();
+  const isHome = pathname === '/';
   return (
     <AnnouncerProvider>
       <NavigationFocusManager />
@@ -63,10 +69,18 @@ export const Layout: React.FC = () => {
         </a>
         <Navbar />
         <OfflineBanner />
-        <main id="main-content" className="page-wrapper container animate-fade-up" tabIndex={-1}>
-          <Outlet />
+        <main
+          id="main-content"
+          className={isHome ? 'page-wrapper page-wrapper--bleed' : 'page-wrapper container animate-fade-up'}
+          tabIndex={-1}
+        >
+          {/* A page that throws must not take the header with it. */}
+          <ErrorBoundary resetKey={pathname}>
+            <Outlet />
+          </ErrorBoundary>
         </main>
       </div>
+      <RestoreConsentHost />
     </AnnouncerProvider>
   );
 };

@@ -64,6 +64,69 @@ fn identical_schemas_collide_rather_than_duplicate() {
 }
 
 #[test]
+fn a_schema_cannot_predecessor_itself() {
+    let f = setup();
+    let first = open_schema(&f);
+
+    assert_eq!(
+        f.client.try_register_schema(
+            &f.authority,
+            &String::from_str(&f.env, "enrolment:v1"),
+            &true,
+            &false,
+            &Some(first),
+        ),
+        Err(Ok(Error::CycleDetected))
+    );
+}
+
+#[test]
+fn an_indirect_schema_cycle_is_rejected() {
+    let f = setup();
+    let first = open_schema(&f);
+    let second = f.client.register_schema(
+        &f.authority,
+        &String::from_str(&f.env, "enrolment:v2"),
+        &true,
+        &false,
+        &Some(first.clone()),
+    );
+
+    assert_eq!(
+        f.client.try_register_schema(
+            &f.authority,
+            &String::from_str(&f.env, "enrolment:v1"),
+            &true,
+            &false,
+            &Some(second),
+        ),
+        Err(Ok(Error::CycleDetected))
+    );
+}
+
+#[test]
+fn a_valid_predecessor_chain_registers() {
+    let f = setup();
+    let first = open_schema(&f);
+    let second = f.client.register_schema(
+        &f.authority,
+        &String::from_str(&f.env, "enrolment:v2"),
+        &true,
+        &false,
+        &Some(first),
+    );
+    let third = f.client.register_schema(
+        &f.authority,
+        &String::from_str(&f.env, "enrolment:v3"),
+        &true,
+        &false,
+        &Some(second.clone()),
+    );
+
+    assert_eq!(f.client.get_schema(&third).predecessor, Some(second));
+}
+
+#[test]
 fn same_definition_from_a_different_authority_is_a_different_schema() {
     let f = setup();
     let first = open_schema(&f);
@@ -360,6 +423,65 @@ fn verify_rejects_an_unknown_id() {
         .verify(&hash(&f.env, 9), &f.subject, &schema, &f.authority));
 }
 
+mod proptests {
+
+    use super::*;
+    use proptest::prelude::*;
+
+    proptest! {
+        #[test]
+        fn verify_is_true_exactly_for_matching_live_attestations(
+            subject_matches in any::<bool>(),
+            schema_matches in any::<bool>(),
+            attester_matches in any::<bool>(),
+            revoked in any::<bool>(),
+            expired in any::<bool>(),
+        ) {
+            let f = setup();
+            let schema = open_schema(&f);
+            let other_subject = Address::generate(&f.env);
+            let other_attester = Address::generate(&f.env);
+            let other_schema = f.client.register_schema(
+                &f.authority,
+                &String::from_str(&f.env, "other:v1"),
+                &true,
+                &false,
+                &None,
+            );
+            let uid = f.client.attest(
+                &f.authority,
+                &schema,
+                &f.subject,
+                &hash(&f.env, 1),
+                &Some(1),
+            );
+
+            if revoked {
+                f.client.revoke(&f.authority, &uid);
+            }
+            if expired {
+                f.env.ledger().set_timestamp(2);
+            }
+
+            let expected = subject_matches
+                && schema_matches
+                && attester_matches
+                && !revoked
+                && !expired;
+            assert_eq!(
+                f.client.verify(
+                    &uid,
+                    if subject_matches { &f.subject } else { &other_subject },
+                    if schema_matches { &schema } else { &other_schema },
+                    if attester_matches { &f.authority } else { &other_attester },
+                ),
+                expected,
+            );
+            assert_eq!(f.client.is_valid(&uid), !revoked && !expired);
+        }
+    }
+}
+
 // ---- archival simulation ----
 //
 // Attestations and schemas are persistent entries with a TTL. Since protocol 23
@@ -581,4 +703,215 @@ fn a_failed_call_publishes_nothing() {
     );
     assert_eq!(repeat, Err(Ok(Error::SchemaAlreadyExists)));
     assert_events(&f.env, &f.client.address, &[]);
+}
+
+// ---- cost of a long predecessor chain ----
+
+extern crate std;
+
+/// Register `versions` schema versions, each naming the previous one as its
+/// predecessor, and check the cost of registering version `n` for every `n` in
+/// `checked`. Registering version `n` walks the `n - 1` schemas already behind
+/// it, so `n - 1` is the chain depth that registration pays for.
+fn register_chain_checking(f: &Fixture, versions: u32, checked: &[u32]) {
+    f.env.cost_estimate().disable_resource_limits();
+    let mut predecessor: Option<BytesN<32>> = None;
+    for n in 1..=versions {
+        // Distinct definitions give each version its own uid.
+        let name = String::from_str(&f.env, &version_name(n));
+        f.env.cost_estimate().budget().reset_unlimited();
+        let uid = f
+            .client
+            .register_schema(&f.authority, &name, &true, &false, &predecessor);
+        if checked.contains(&n) {
+            milepost_test_utils::assert_within_network_limits!(&chain_label(n - 1), f.env);
+        }
+        predecessor = Some(uid);
+    }
+}
+
+fn version_name(n: u32) -> std::string::String {
+    std::format!("enrolment:v{n}")
+}
+
+fn chain_label(depth: u32) -> std::string::String {
+    std::format!("register_schema behind a chain of {depth}")
+}
+
+/// How the cost of `register_schema` grows with the length of the predecessor
+/// chain behind it, at depths from 0 to past the walk's own cap.
+///
+/// Run with `--nocapture` to see the table. The cycle check stops after 64
+/// links (`check_cycle`), so cost climbs with depth up to 64 and is flat after
+/// that. Every depth printed here is asserted under 80% of the network limits.
+#[test]
+fn schema_registration_cost_by_chain_depth() {
+    let f = setup();
+    // Version n sits behind a chain of n - 1 predecessors.
+    register_chain_checking(&f, 101, &[1, 2, 5, 9, 17, 33, 65, 66, 101]);
+}
+
+/// The depth this contract is pinned to as safe: 64 links, the longest chain
+/// `check_cycle` ever walks. Registering behind a chain this long stays under
+/// 80% of every network limit, and the number of ledger entries it touches is
+/// pinned so a change that makes the walk read more than the chain itself shows
+/// up here.
+#[test]
+fn registering_behind_a_chain_of_the_safe_depth_stays_within_network_limits() {
+    const SAFE_DEPTH: u32 = 64;
+    let f = setup();
+    f.env.cost_estimate().disable_resource_limits();
+
+    let mut predecessor: Option<BytesN<32>> = None;
+    for n in 0..=SAFE_DEPTH {
+        let name = String::from_str(&f.env, &version_name(n + 1));
+        f.env.cost_estimate().budget().reset_unlimited();
+        predecessor =
+            Some(
+                f.client
+                    .register_schema(&f.authority, &name, &true, &false, &predecessor),
+            );
+    }
+    // `register_schema` for version SAFE_DEPTH + 1 above was the last call, so
+    // its resources are the ones the environment holds.
+    milepost_test_utils::assert_within_network_limits!(&chain_label(SAFE_DEPTH), f.env);
+    let r = f.env.cost_estimate().resources();
+    // One entry per link walked plus the instance and the new schema; never
+    // more than the chain plus a small constant.
+    let entries = r.disk_read_entries + r.memory_read_entries + r.write_entries;
+    assert!(
+        entries <= SAFE_DEPTH + 8,
+        "touched {entries} entries for a chain of {SAFE_DEPTH}"
+    );
+    // Pinned: the walk is read-only, so registering writes only what a
+    // registration without a predecessor writes.
+    assert_eq!(r.write_entries, 2);
+}
+// ---- TTL policy (#671) ----
+
+#[test]
+fn register_schema_bumps_schema_and_predecessor_ttl() {
+    use soroban_sdk::testutils::storage::Persistent as _;
+
+    let f = setup();
+    let ttl = |key: &Key| {
+        f.env.as_contract(&f.client.address, || {
+            f.env.storage().persistent().get_ttl(key)
+        })
+    };
+
+    let s1 = open_schema(&f);
+    assert!(ttl(&Key::Schema(s1.clone())) >= BUMP_LEDGERS - 1);
+
+    // Advance past the 60-day bump threshold (90 - 40 = 50 days remaining).
+    f.env
+        .ledger()
+        .with_mut(|l| l.sequence_number += 40 * DAY_IN_LEDGERS);
+    assert!(ttl(&Key::Schema(s1.clone())) < BUMP_THRESHOLD);
+
+    // Registering a successor reads and bumps the predecessor schema too.
+    let s2 = f.client.register_schema(
+        &f.authority,
+        &String::from_str(&f.env, "enrolment:v2"),
+        &true,
+        &false,
+        &Some(s1.clone()),
+    );
+    assert!(ttl(&Key::Schema(s2)) >= BUMP_LEDGERS - 1);
+    assert!(ttl(&Key::Schema(s1)) >= BUMP_LEDGERS - 1);
+}
+
+#[test]
+fn attest_bumps_attestation_and_schema_but_not_instance() {
+    use soroban_sdk::testutils::storage::{Instance as _, Persistent as _};
+
+    let f = setup();
+    let persistent_ttl = |key: &Key| {
+        f.env.as_contract(&f.client.address, || {
+            f.env.storage().persistent().get_ttl(key)
+        })
+    };
+    let instance_ttl = || {
+        f.env
+            .as_contract(&f.client.address, || f.env.storage().instance().get_ttl())
+    };
+
+    let schema = open_schema(&f);
+    let a1 = f
+        .client
+        .attest(&f.authority, &schema, &f.subject, &hash(&f.env, 1), &None);
+
+    assert!(persistent_ttl(&Key::Attestation(a1.clone())) >= BUMP_LEDGERS - 1);
+    assert!(persistent_ttl(&Key::Schema(schema.clone())) >= BUMP_LEDGERS - 1);
+    // `Nonce` lives in instance storage and is not bumped on `attest`.
+    assert!(instance_ttl() < BUMP_THRESHOLD);
+
+    f.env
+        .ledger()
+        .with_mut(|l| l.sequence_number += 40 * DAY_IN_LEDGERS);
+    assert!(persistent_ttl(&Key::Schema(schema.clone())) < BUMP_THRESHOLD);
+
+    let a2 = f
+        .client
+        .attest(&f.authority, &schema, &f.subject, &hash(&f.env, 2), &None);
+    assert!(persistent_ttl(&Key::Attestation(a2)) >= BUMP_LEDGERS - 1);
+    assert!(persistent_ttl(&Key::Schema(schema)) >= BUMP_LEDGERS - 1);
+    // An unrelated attestation is not bumped when a new one is created.
+    assert!(persistent_ttl(&Key::Attestation(a1)) < BUMP_THRESHOLD);
+}
+
+#[test]
+fn revoke_bumps_attestation_and_schema_ttl() {
+    use soroban_sdk::testutils::storage::Persistent as _;
+
+    let f = setup();
+    let ttl = |key: &Key| {
+        f.env.as_contract(&f.client.address, || {
+            f.env.storage().persistent().get_ttl(key)
+        })
+    };
+
+    let schema = open_schema(&f);
+    let uid = f
+        .client
+        .attest(&f.authority, &schema, &f.subject, &hash(&f.env, 1), &None);
+    assert!(ttl(&Key::Attestation(uid.clone())) >= BUMP_LEDGERS - 1);
+
+    f.env
+        .ledger()
+        .with_mut(|l| l.sequence_number += 40 * DAY_IN_LEDGERS);
+    assert!(ttl(&Key::Attestation(uid.clone())) < BUMP_THRESHOLD);
+    assert!(ttl(&Key::Schema(schema.clone())) < BUMP_THRESHOLD);
+
+    f.client.revoke(&f.authority, &uid);
+    assert!(ttl(&Key::Attestation(uid)) >= BUMP_LEDGERS - 1);
+    assert!(ttl(&Key::Schema(schema)) >= BUMP_LEDGERS - 1);
+}
+
+#[test]
+fn keepalive_bumps_attestation_but_not_schema_ttl() {
+    use soroban_sdk::testutils::storage::Persistent as _;
+
+    let f = setup();
+    let ttl = |key: &Key| {
+        f.env.as_contract(&f.client.address, || {
+            f.env.storage().persistent().get_ttl(key)
+        })
+    };
+
+    let schema = open_schema(&f);
+    let uid = f
+        .client
+        .attest(&f.authority, &schema, &f.subject, &hash(&f.env, 1), &None);
+
+    f.env
+        .ledger()
+        .with_mut(|l| l.sequence_number += 40 * DAY_IN_LEDGERS);
+    assert!(ttl(&Key::Attestation(uid.clone())) < BUMP_THRESHOLD);
+    assert!(ttl(&Key::Schema(schema.clone())) < BUMP_THRESHOLD);
+
+    f.client.keepalive(&uid);
+    assert!(ttl(&Key::Attestation(uid)) >= BUMP_LEDGERS - 1);
+    // `keepalive` targets a single attestation and leaves its schema untouched.
+    assert!(ttl(&Key::Schema(schema)) < BUMP_THRESHOLD);
 }

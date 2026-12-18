@@ -2,8 +2,17 @@ name: ci
 
 on:
   push:
-    branches: [main, dev]
+    branches: [main, main2, dev]
   pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Read-only by default. No job here pushes, comments or edits anything; a job
+# that ever needs more must grant it on itself.
+permissions:
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -12,31 +21,40 @@ env:
 jobs:
   check:
     runs-on: ubuntu-latest
-    # rustsec/audit-check publishes its result as a check run. Without an
-    # explicit grant the job inherits a read-only GITHUB_TOKEN on `push`, and
-    # the action fails with "Resource not accessible by integration" after the
-    # audit itself has already come back clean — so every push to main went red
-    # on a green audit.
+    timeout-minutes: 30
     permissions:
       contents: read
-      checks: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable (branch, pinned at this commit)
         with:
           targets: wasm32v1-none
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
       - name: Format
         run: cargo fmt --all --check
 
-      # A prebuilt binary rather than `cargo install cargo-audit`, which
-      # compiles from source on every run and adds minutes to every push.
-      - name: Check dependencies for known vulnerabilities
-        uses: rustsec/audit-check@v2
+      # cargo-audit itself, not rustsec/audit-check: the action also publishes
+      # its result as a separate "Security audit" check run, and updating that
+      # run failed with "Not Found" on push even when the audit was clean, which
+      # turned this job red on a green audit. Accepted advisories, each with its
+      # reason, are in .cargo/audit.toml. A prebuilt binary, because
+      # `cargo install cargo-audit` compiles from source on every run.
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+          tool: cargo-audit
+
+      - name: Check dependencies for known vulnerabilities
+        run: cargo audit
+
+      # Licences, duplicate versions and source registries, against deny.toml.
+      # Advisories stay with cargo-audit above. A prebuilt binary, as above.
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2
+        with:
+          tool: cargo-deny
+      - name: Check licences, bans and sources
+        run: cargo deny check licenses bans sources
 
       # Must precede both Clippy and Test. The registry's tests instantiate the
       # programme from its built wasm, the same way the registry does on-chain,
@@ -50,20 +68,62 @@ jobs:
       - name: Validate contract documentation
         run: ./scripts/check-docs.sh
 
+      # A tag can be moved to other code; a commit SHA cannot. Fails on any
+      # `uses:` in .github/workflows that does not name a full SHA.
+      - name: Check every action is pinned to a commit
+        run: |
+          python3 scripts/check-pinned-actions.test.py
+          python3 scripts/check-pinned-actions.py
+
+      # Integrators read docs/events.md to decode events. Fails when a
+      # #[contractevent] struct has no heading there, or a heading names an
+      # event no contract publishes.
+      - name: Check docs/events.md lists every contract event
+        run: |
+          python3 scripts/check-events-docs.test.py
+          python3 scripts/check-events-docs.py
+
+      # docs/entry-points.md says who must authorise every public function.
+      # Fails when a pub fn in a #[contractimpl] block has no row there, or a
+      # row names a function no contract has any more.
+      - name: Check docs/entry-points.md lists every public contract function
+        run: |
+          python3 scripts/check-entry-points-docs.test.py
+          python3 scripts/check-entry-points-docs.py
+
+      # An error variant no test asserts is a guard nobody would notice
+      # removing. Unreachable variants are allowlisted with a reason in
+      # scripts/untested-errors-allowlist.txt; stale entries fail too.
+      - name: Check every contract error is tested
+        run: |
+          python3 scripts/check-untested-errors.test.py
+          ./scripts/check-untested-errors.py
+
       # Bindings in packages/ are generated from this wasm and checked in. If a
       # contract interface changes and nobody regenerates them, the frontend
       # only finds out after a transaction is already submitted. Fail here
       # instead. `networks.testnet` on the four singletons is ignored so a
       # wasm-only regeneration cannot fail for the missing address.
-      - uses: stellar/stellar-cli@v28.0.0
+      - uses: stellar/stellar-cli@300aaf69ab100536678bdb641428b06f06b318ea # v28.0.0
+        # Pinned by commit, so the action cannot read the CLI version from its ref.
+        with:
+          version: 28.0.0
       - name: Check TypeScript bindings
         run: ./scripts/check-bindings.sh
 
       - name: Clippy
         run: cargo clippy --all-targets --all-features -- -D warnings
 
-      - name: Test
-        run: cargo test --all-features
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2
+        with:
+          tool: cargo-nextest
+
+      - name: Test (excluding property tests)
+        run: cargo nextest run --all-features --group unit-tests
+
+      - name: Property tests
+        run: cargo nextest run --all-features --group property-tests
 
       - name: Report contract sizes
         run: |
@@ -77,7 +137,9 @@ jobs:
         run: ./scripts/check-sizes.sh >> "$GITHUB_STEP_SUMMARY"
 
       - name: Install cargo-llvm-cov
-        run: cargo install cargo-llvm-cov --locked
+        uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2
+        with:
+          tool: cargo-llvm-cov
 
       - name: Coverage
         env:
@@ -126,6 +188,7 @@ jobs:
 
   bindings:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     # The app lives in frontend/ and the indexer in its own repository, and both
     # install published @milepost/* versions, so neither sees a contract change
     # that has not been released. This job builds the bindings from this
@@ -134,18 +197,19 @@ jobs:
     # indexer decoding an event, fails here rather than after the next release
     # reaches them.
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: milepost-labs/milepost-indexer
           path: milepost-indexer
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: "**/package-lock.json"
 
       - name: Build bindings and install them into both consumers
+        id: bindings
         run: ./scripts/frontend-with-local-bindings.sh frontend milepost-indexer
 
       # Nothing else inspects what `npm publish` would actually upload. A
@@ -154,6 +218,17 @@ jobs:
       # discovering it when a release tag is pushed.
       - name: Verify bindings are publishable
         run: ./scripts/check-bindings-publishable.sh
+
+      # The file list above cannot see a broken `exports` map, a missing type
+      # file or an ESM-only import. Install the real tarballs into an empty
+      # project and use them the way an integrator would.
+      - name: Install, import and typecheck each binding package
+        run: ./scripts/check-bindings-consumable.sh
+
+      # Every contract error must have a plain-language explanation in the app,
+      # and the app must not explain a code the contracts no longer have.
+      - name: Check the app explains every contract error
+        run: python3 ./scripts/check-error-parity.py
 
       - name: Build the app against local bindings
         run: npm run build --prefix frontend
@@ -165,19 +240,39 @@ jobs:
       - name: Check no development-only pages reached the build
         run: ./frontend/scripts/check-no-dev-pages.sh
 
-      # Page CSS may use the existing baseline, but new colour literals and
-      # off-scale spacing must go through the token system.
-      # The checkout is shallow, so the commit to diff against is fetched
-      # explicitly: the PR's base, or the previous commit on a push.
-      - name: Check new page CSS uses design tokens
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          git fetch --no-tags --depth=1 origin "$BASE_SHA"
-          node frontend/scripts/check-design-system.mjs --diff-base "$BASE_SHA"
+      # Every page and component CSS file must use design tokens for colours and
+      # spacing on the 4px scale.
+      - name: Check page and component CSS uses design tokens
+        run: node frontend/scripts/check-design-system.mjs
 
       - name: Test the design-system guard
         run: npm run test:design-system --prefix frontend
+
+      # Every stand-in value on screen carries a "Sample data" tag. A component
+      # that reads a FIXTURE_* export without rendering the tag fails here,
+      # unless frontend/scripts/sample-tag-allowlist.json says why it may.
+      - name: Check fixtures are rendered with the sample tag
+        run: npm run check:sample-tags --prefix frontend
+
+      - name: Test the sample-tag check
+        run: npm run test:sample-tags --prefix frontend
+
+      # The deployed app's Content-Security-Policy (frontend/vercel.json) lists
+      # in connect-src every host the page may talk to, and `npm run dev` sends
+      # no policy, so a missing host breaks only the live site. That is how the
+      # account balance and Friendbot broke in production. Fails naming the
+      # host and the file that uses it; see frontend/CONTRIBUTING.md.
+      - name: Check the CSP allows every host the app connects to
+        run: npm run check:csp --prefix frontend
+
+      - name: Test the CSP check
+        run: npm run test:csp --prefix frontend
+
+      # `npm run check:all` runs every app check in this file, so a contributor
+      # can find a failure before CI does. Fails when a job here gains an app
+      # check that frontend/scripts/check-all.mjs does not list, or drops one.
+      - name: Check check:all runs every app check CI runs
+        run: npm run test:check-all --prefix frontend
 
       # Not cosmetic. The React Compiler rules here catch render-purity and
       # cascading-setState bugs that type-check cleanly and misbehave at runtime.
@@ -189,7 +284,12 @@ jobs:
       #
       # Run without `set -e` so the report still reaches the job summary when
       # the gate fails; that is exactly when someone needs to read it.
+      #
+      # Needs only the installed bindings, so it still runs when an earlier
+      # step (the build's typecheck, lint) has failed. The job fails either way,
+      # but a PR with a type error still shows its test results.
       - name: Test the app against local bindings, with coverage
+        if: ${{ !cancelled() && steps.bindings.outcome == 'success' }}
         run: |
           set +e
           npm run test:coverage --prefix frontend
@@ -227,3 +327,180 @@ jobs:
       # is the only place that needs to change when the policy changes.
       - name: Check npm dependencies for known advisories
         run: ./scripts/check-npm-advisories.sh
+
+      # The examples/ scripts show integrators how to call the published
+      # packages. Typecheck them against this checkout's bindings, built by the
+      # first step, so a binding change that would break them fails here.
+      - name: Typecheck examples against local bindings
+        run: ./scripts/typecheck-examples.sh
+
+  accessibility:
+    name: Accessibility checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Every route, in both themes, on every PR to dev. Also runs on a push to
+    # dev or main, so a merge that breaks the check is caught on the branch
+    # rather than at the next PR.
+    if: github.event_name != 'pull_request' || github.base_ref == 'dev'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install
+        run: npm ci --prefix frontend
+
+      # Renders every route in src/routes.ts in jsdom, in light and dark, with
+      # the contracts and the index mocked, and fails on a serious or critical
+      # axe violation. See frontend/src/test/accessibility.test.tsx and
+      # frontend/CONTRIBUTING.md.
+      - name: Check every route with axe
+        run: npm run test:a11y --prefix frontend
+
+  network:
+    name: Network setting checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # The app's network is one setting, src/config/network.ts, fixed per build
+    # by VITE_NETWORK. Every PR to dev, and every push to dev or main, checks
+    # that nothing else names testnet and that the mainnet build still builds
+    # and carries no sample data. See frontend/CONTRIBUTING.md.
+    if: github.event_name != 'pull_request' || github.base_ref == 'dev'
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install
+        run: npm ci --prefix frontend
+
+      # Includes the no-restricted-syntax rule in frontend/eslint.config.js that
+      # rejects networks.testnet and testnet URLs outside src/config/ and tests.
+      - name: Lint, including no testnet literals outside the network setting
+        run: npm run lint --prefix frontend
+
+      # VITE_NETWORK=mainnet with placeholder ids, then fails if any address or
+      # contract id from frontend/src/fixtures/ is in the output.
+      - name: Build for mainnet and check no sample id reached it
+        run: npm run check:mainnet-build --prefix frontend
+
+  browser:
+    name: Browser checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Real browser, production headers from frontend/vercel.json. Smoke: every
+    # route loads with no uncaught or console error and no CSP violation.
+    # Reflow: no sideways page scroll at 320px, signed in and signed out.
+    # Performance: the built landing page stays within LCP, CLS and TBT budgets.
+    # See frontend/tests/browser and "Browser checks" in frontend/CONTRIBUTING.md.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install
+        run: npm ci --prefix frontend
+
+      - name: Install Chromium
+        working-directory: frontend
+        run: npx playwright install chromium --with-deps
+
+      - name: Build the signed-in and signed-out builds
+        working-directory: frontend
+        run: npm run build:browser
+
+      - name: Run the browser checks
+        working-directory: frontend
+        run: npm run test:browser
+
+      - name: Upload Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: browser-checks-report
+          path: frontend/playwright-report/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  screenshots:
+    name: Sheet screenshots
+    runs-on: ubuntu-latest
+    # The creator and grace-period sheets at their confirm step, light and dark,
+    # at 1440 and 360 px, against the baselines in
+    # frontend/tests/screenshots/sheet-screenshots.spec.ts/. Any changed pixel
+    # fails. Every PR to dev, and every push to dev or main.
+    if: github.event_name != 'pull_request' || github.base_ref == 'dev'
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install
+        run: npm ci --prefix frontend
+
+      # The same script contributors run. It builds the harness here and takes
+      # the screenshots in the Playwright Docker image pinned by digest in the
+      # script, so CI and a laptop render with the same browser and fonts. See
+      # "Sheet screenshots" in CONTRIBUTING.md.
+      - name: Compare the sheet screenshots with their baselines
+        working-directory: frontend
+        run: ./scripts/update-snapshots.sh sheets --check
+
+      - name: Upload the Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sheet-screenshots-report
+          path: frontend/playwright-report/
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Upload the screenshot diffs on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sheet-screenshots-diffs
+          path: frontend/test-results/**/*-diff.png
+          retention-days: 14
+          if-no-files-found: ignore
+
+  malware:
+    name: Malware check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Read-only, and it installs nothing: the check has no dependencies, so a
+    # hostile package in a PR's lockfile is looked up, never run.
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+
+      # Known-malicious packages (OSV MAL- entries) in every lockfile, new
+      # install scripts, packages from outside the registries, worm files,
+      # pull_request_target workflows and hidden Unicode. Exceptions go in
+      # .github/malware-check-allowlist.json with a reason. See the header of
+      # scripts/check-malware.mjs.
+      - name: Check for supply-chain malware
+        run: node scripts/check-malware.mjs
+
+      - name: Test the malware check
+        run: node --test scripts/check-malware.test.mjs

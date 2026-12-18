@@ -7,8 +7,10 @@ use soroban_sdk::{testutils::Address as _, testutils::Ledger as _, Env, Event as
 // Upgrading needs a real uploaded wasm to point at. Importing this crate's own
 // artifact means `cargo build --target wasm32v1-none --release` must run first,
 // which CI already does before testing — the registry's tests rely on the same.
+// build.rs writes the import with an absolute path, so it also resolves in
+// cargo-mutants' copy of the workspace.
 mod built {
-    soroban_sdk::contractimport!(file = "../../target/wasm32v1-none/release/milepost_record.wasm");
+    include!(concat!(env!("OUT_DIR"), "/import_wasm.rs"));
 }
 
 struct Fixture {
@@ -285,6 +287,88 @@ fn total_received_cannot_be_overflowed() {
         Err(Ok(Error::Overflow))
     );
     assert_eq!(f.client.get(&f.subject).total_received, i128::MAX);
+}
+
+mod proptests {
+    extern crate std;
+
+    use super::*;
+    use proptest::prelude::*;
+
+    proptest! {
+        #[test]
+        fn arbitrary_credit_sequences_preserve_aggregates_and_root(
+            credits in prop::collection::vec(
+                (1i128..=1_000, 0u64..=10_000, any::<bool>(), any::<u8>()),
+                1..=16,
+            ),
+        ) {
+            let f = setup();
+            let programme_a = f.programme.clone();
+            let programme_b = Address::generate(&f.env);
+            let mut expected_root = BytesN::from_array(&f.env, &GENESIS);
+            let mut expected_total = 0i128;
+
+            for (index, (amount, timestamp, second_programme, attestation_byte)) in credits.iter().copied().enumerate() {
+                let programme = if second_programme { &programme_b } else { &programme_a };
+                let attestation = hash(&f.env, attestation_byte);
+                f.env.ledger().set_timestamp(timestamp);
+                expected_root = f.client.next_root(
+                    &expected_root,
+                    programme,
+                    &amount,
+                    &attestation,
+                    &timestamp,
+                );
+                expected_total += amount;
+                let standing = f.client.credit(
+                    &f.writer,
+                    &f.subject,
+                    programme,
+                    &amount,
+                    &attestation,
+                );
+
+                assert_eq!(standing.total_received, expected_total);
+                assert_eq!(standing.tranches, index as u32 + 1);
+                assert_eq!(standing.history_root, expected_root);
+            }
+
+            let standing = f.client.get(&f.subject);
+            assert_eq!(standing.total_received, expected_total);
+            assert_eq!(standing.tranches, credits.len() as u32);
+            assert_eq!(standing.history_root, expected_root);
+        }
+
+        #[test]
+        fn overflow_is_refused_without_changing_standing(
+            first in 1i128..=i128::MAX,
+        ) {
+            let f = setup();
+            let second = i128::MAX - first + 1;
+            f.client.credit(
+                &f.writer,
+                &f.subject,
+                &f.programme,
+                &first,
+                &hash(&f.env, 1),
+            );
+
+            assert_eq!(
+                f.client.try_credit(
+                    &f.writer,
+                    &f.subject,
+                    &f.programme,
+                    &second,
+                    &hash(&f.env, 2),
+                ),
+                Err(Ok(Error::Overflow)),
+            );
+            let standing = f.client.get(&f.subject);
+            assert_eq!(standing.total_received, first);
+            assert_eq!(standing.tranches, 1);
+        }
+    }
 }
 
 #[test]
@@ -583,4 +667,166 @@ fn an_unauthorised_writer_credits_nothing_and_publishes_nothing() {
 
     assert_eq!(result, Err(Ok(Error::NotAuthorized)));
     assert_events(&f.env, &f.client.address, &[]);
+}
+
+// ---- TTL policy (#672) ----
+
+#[test]
+fn add_writer_bumps_writer_but_not_instance() {
+    use soroban_sdk::testutils::storage::{Instance as _, Persistent as _};
+
+    let f = setup();
+    let persistent_ttl = |key: &Key| {
+        f.env.as_contract(&f.client.address, || {
+            f.env.storage().persistent().get_ttl(key)
+        })
+    };
+    let instance_ttl = || {
+        f.env
+            .as_contract(&f.client.address, || f.env.storage().instance().get_ttl())
+    };
+
+    assert!(persistent_ttl(&Key::Writer(f.writer.clone())) >= BUMP_LEDGERS - 1);
+    assert!(instance_ttl() < BUMP_THRESHOLD);
+
+    f.env
+        .ledger()
+        .with_mut(|l| l.sequence_number += 40 * DAY_IN_LEDGERS);
+    assert!(persistent_ttl(&Key::Writer(f.writer.clone())) < BUMP_THRESHOLD);
+
+    // Re-adding after removal (or adding a new writer) writes and bumps the writer entry.
+    let writer2 = Address::generate(&f.env);
+    f.client.add_writer(&writer2);
+    assert!(persistent_ttl(&Key::Writer(writer2)) >= BUMP_LEDGERS - 1);
+}
+
+#[test]
+fn credit_bumps_standing_and_new_seen_entries() {
+    use soroban_sdk::testutils::storage::Persistent as _;
+
+    let f = setup();
+    let ttl = |key: &Key| {
+        f.env.as_contract(&f.client.address, || {
+            f.env.storage().persistent().get_ttl(key)
+        })
+    };
+
+    f.client
+        .credit(&f.writer, &f.subject, &f.programme, &500, &hash(&f.env, 1));
+    assert!(ttl(&Key::Standing(f.subject.clone())) >= BUMP_LEDGERS - 1);
+    assert!(ttl(&Key::Seen(f.subject.clone(), f.programme.clone())) >= BUMP_LEDGERS - 1);
+
+    // Advance past the 60-day bump threshold (90 - 40 = 50 days remaining).
+    f.env
+        .ledger()
+        .with_mut(|l| l.sequence_number += 40 * DAY_IN_LEDGERS);
+    assert!(ttl(&Key::Standing(f.subject.clone())) < BUMP_THRESHOLD);
+    assert!(ttl(&Key::Seen(f.subject.clone(), f.programme.clone())) < BUMP_THRESHOLD);
+    assert!(ttl(&Key::Writer(f.writer.clone())) < BUMP_THRESHOLD);
+
+    // A repeat credit for the same programme bumps Standing, but not Seen or Writer.
+    f.client
+        .credit(&f.writer, &f.subject, &f.programme, &250, &hash(&f.env, 2));
+    assert!(ttl(&Key::Standing(f.subject.clone())) >= BUMP_LEDGERS - 1);
+    assert!(ttl(&Key::Seen(f.subject.clone(), f.programme.clone())) < BUMP_THRESHOLD);
+    assert!(ttl(&Key::Writer(f.writer.clone())) < BUMP_THRESHOLD);
+
+    // A credit under a new programme creates and bumps its Seen marker.
+    let programme2 = Address::generate(&f.env);
+    f.client
+        .credit(&f.writer, &f.subject, &programme2, &100, &hash(&f.env, 3));
+    assert!(ttl(&Key::Seen(f.subject.clone(), programme2)) >= BUMP_LEDGERS - 1);
+}
+
+#[test]
+fn keepalive_bumps_standing_but_not_seen() {
+    use soroban_sdk::testutils::storage::Persistent as _;
+
+    let f = setup();
+    let ttl = |key: &Key| {
+        f.env.as_contract(&f.client.address, || {
+            f.env.storage().persistent().get_ttl(key)
+        })
+    };
+
+    f.client
+        .credit(&f.writer, &f.subject, &f.programme, &500, &hash(&f.env, 1));
+
+    f.env
+        .ledger()
+        .with_mut(|l| l.sequence_number += 40 * DAY_IN_LEDGERS);
+    assert!(ttl(&Key::Standing(f.subject.clone())) < BUMP_THRESHOLD);
+    assert!(ttl(&Key::Seen(f.subject.clone(), f.programme.clone())) < BUMP_THRESHOLD);
+
+    f.client.keepalive(&f.subject);
+    assert!(ttl(&Key::Standing(f.subject.clone())) >= BUMP_LEDGERS - 1);
+    assert!(ttl(&Key::Seen(f.subject.clone(), f.programme.clone())) < BUMP_THRESHOLD);
+}
+
+#[test]
+fn admin_handover_and_upgrade_enforce_admin_auth() {
+    use soroban_sdk::testutils::{MockAuth, MockAuthInvoke};
+    use soroban_sdk::IntoVal;
+
+    let f = setup();
+    assert_eq!(f.client.get_admin(), f.admin);
+
+    f.client
+        .credit(&f.writer, &f.subject, &f.programme, &250, &hash(&f.env, 9));
+    let before = f.client.get_standing(&f.subject);
+    assert_eq!(before.total_credited, 250);
+
+    let outsider = Address::generate(&f.env);
+    let new_admin = Address::generate(&f.env);
+
+    // Non-admin cannot call set_admin
+    let non_admin_res = f
+        .client
+        .mock_auths(&[MockAuth {
+            address: &outsider,
+            invoke: &MockAuthInvoke {
+                contract: &f.client.address,
+                fn_name: "set_admin",
+                args: (new_admin.clone(),).into_val(&f.env),
+                sub_invokes: &[],
+            },
+        }])
+        .try_set_admin(&new_admin);
+    assert!(non_admin_res.is_err());
+
+    // Current admin can hand over admin and emit AdminChanged
+    f.client
+        .mock_auths(&[MockAuth {
+            address: &f.admin,
+            invoke: &MockAuthInvoke {
+                contract: &f.client.address,
+                fn_name: "set_admin",
+                args: (new_admin.clone(),).into_val(&f.env),
+                sub_invokes: &[],
+            },
+        }])
+        .set_admin(&new_admin);
+    assert_eq!(f.client.get_admin(), new_admin);
+
+    let events = f.env.events().all();
+    assert!(!events.is_empty());
+
+    // Old admin can no longer call set_admin
+    let old_admin_res = f
+        .client
+        .mock_auths(&[MockAuth {
+            address: &f.admin,
+            invoke: &MockAuthInvoke {
+                contract: &f.client.address,
+                fn_name: "set_admin",
+                args: (outsider.clone(),).into_val(&f.env),
+                sub_invokes: &[],
+            },
+        }])
+        .try_set_admin(&outsider);
+    assert!(old_admin_res.is_err());
+
+    // Standing remains readable after admin handover
+    let after = f.client.get_standing(&f.subject);
+    assert_eq!(after.total_credited, 250);
 }

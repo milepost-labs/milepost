@@ -14,10 +14,13 @@ export function MoneyRow({
   chain,
   count = 20,
   variant = 'card',
+  asset = null,
 }: {
   chain: FixtureChainRead;
   count?: number;
   variant?: 'card' | 'detail';
+  /** The programme's own asset code. Null while unknown: describes amounts with no unit. */
+  asset?: string | null;
 }) {
   const squares = moneySquares(chain, count);
   const budget = BigInt(chain.contributed || 0) - BigInt(chain.fee || 0);
@@ -27,7 +30,7 @@ export function MoneyRow({
   const unawarded = budget > awarded ? budget - awarded : 0n;
   const refundable = BigInt(chain.refundable || 0);
 
-  const summary = `Money distribution: ${describeAmount(released, 'USDC')} released, ${describeAmount(locked, 'USDC')} locked, ${describeAmount(unawarded, 'USDC')} unawarded${refundable > 0n ? `, ${describeAmount(refundable, 'USDC')} refundable` : ''}`;
+  const summary = `Money distribution: ${describeAmount(released, asset)} released, ${describeAmount(locked, asset)} locked, ${describeAmount(unawarded, asset)} unawarded${refundable > 0n ? `, ${describeAmount(refundable, asset)} refundable` : ''}`;
 
   return (
     <div
@@ -45,5 +48,32 @@ export function MoneyRow({
         />
       ))}
     </div>
+  );
+}
+
+/**
+ * What the four square colours mean. The squares are decorative; the words
+ * carry it. Shown once per page, near the first money row.
+ */
+export function MoneyLegend() {
+  return (
+    <span className="money-legend">
+      <span>
+        <i className="money-legend__sq money-legend__sq--unawarded" aria-hidden="true" />
+        Unawarded
+      </span>
+      <span>
+        <i className="money-legend__sq money-legend__sq--locked" aria-hidden="true" />
+        Awarded, locked
+      </span>
+      <span>
+        <i className="money-legend__sq money-legend__sq--released" aria-hidden="true" />
+        Released
+      </span>
+      <span>
+        <i className="money-legend__sq money-legend__sq--refundable" aria-hidden="true" />
+        Refundable
+      </span>
+    </span>
   );
 }

@@ -6,6 +6,8 @@
  * a 56-character address has to be shortened without becoming ambiguous.
  */
 
+import { explorerFor } from '../config/network';
+
 /** Contract timestamps are seconds; `Date` wants milliseconds. */
 export function toDate(unixSeconds: number | bigint): Date {
   return new Date(Number(unixSeconds) * 1000);
@@ -93,14 +95,24 @@ export function looksLikeAddress(value: string): boolean {
 }
 
 /**
+ * Whether a string is shaped like a Soroban contract address — a `C` followed
+ * by 55 base-32 characters. Used to tell a real programme (which has chain
+ * reads behind it) from a short sample id that only stands in for one.
+ */
+export function looksLikeContractId(value: string): boolean {
+  return /^C[A-Z2-7]{55}$/.test(value);
+}
+
+/**
  * Build a Stellar Expert URL for a transaction hash.
  *
  * `network` is whatever Freighter's `getNetwork()` returns — typically
  * `"TESTNET"` or `"PUBLIC"`. Anything that does not case-insensitively
- * contain "testnet" is treated as mainnet, which is the safer default.
+ * contain "testnet" is treated as mainnet, which is the safer default. Left
+ * out, it is the app's own network.
  */
-export function explorerUrl(hash: string, network: string): string {
-  const net = network.toLowerCase().includes('testnet') ? 'testnet' : 'public';
+export function explorerUrl(hash: string, network?: string): string {
+  const net = explorerFor(network);
   return `https://stellar.expert/explorer/${net}/tx/${hash}`;
 }
 
@@ -108,8 +120,8 @@ export function explorerUrl(hash: string, network: string): string {
  * Build a Stellar Expert URL for an account or contract address.
  * Accounts start with 'G', contracts start with 'C'.
  */
-export function addressExplorerUrl(address: string, network = 'testnet'): string {
-  const net = network.toLowerCase().includes('testnet') ? 'testnet' : 'public';
+export function addressExplorerUrl(address: string, network?: string): string {
+  const net = explorerFor(network);
   if (address.startsWith('C')) {
     return `https://stellar.expert/explorer/${net}/contract/${address}`;
   }

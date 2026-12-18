@@ -1,3 +1,5 @@
+import { SAMPLES_IN_BUILD } from './inBuild';
+
 /**
  * Stand-in data for the funding screens (`/funders`).
  *
@@ -25,26 +27,26 @@ export interface FixtureContribution {
   refunded: boolean;
 }
 
-export const FIXTURE_CONTRIBUTIONS: FixtureContribution[] = [
+export const FIXTURE_CONTRIBUTIONS: FixtureContribution[] = SAMPLES_IN_BUILD ? [
   {
-    programmeId: 'CBQ4SCHOOLBURSARY2026XK3ZP7M2QWJ5T8VN4RD6HY',
+    programmeId: 'CBJWECZ3EUVNAE73YIMT2KWWNRHRF7NNWVKOLQRVOHSKYRYE32XBRPW7',
     amount: '10000000000',
     ledger: 4815532,
     refunded: false,
   },
   {
-    programmeId: 'CA3NSMEMICROGRANTSQ2V8TX4QK7PL2RZ9MD5HW6JUB',
+    programmeId: 'CBAVXWACVVQIBYAZ2YCSIPWXA24E3NZ3CIRAWJ2UHEQUQP67POYS6GFM',
     amount: '20000000000',
     ledger: 4613904,
     refunded: false,
   },
   {
-    programmeId: 'CBF9FLOODRESPONSETANA6QW2XM4RP7KZ3HT8LN5DVA',
+    programmeId: 'CBUESJW3MUDDN2NVG7RPQK7N2JSJMSKHDQMIQZMDXZMR6GNNZWX46LNU',
     amount: '5000000000',
     ledger: 4656011,
     refunded: false,
   },
-];
+] : [];
 
 /** Shaped like a sent transaction's hash and the ledger it landed in. */
 export interface FixtureTx {
@@ -63,6 +65,6 @@ export const FIXTURE_TX: FixtureTx = {
  * the transaction is in flight, so the contract refuses it with `WrongPhase`
  * (program error 2). Lets the failure state be seen without a real failure.
  */
-export const FIXTURE_TX_FAILURES: Record<string, string> = {
-  CCM2SMALLHOLDERINPUTSLR26A9FK3XU7PZ4E8QT2BN: 'HostError: Error(Contract, #2)',
-};
+export const FIXTURE_TX_FAILURES: Record<string, string> = SAMPLES_IN_BUILD ? {
+  CB7WB66VLFJUD2WHZYHQF7PHM72THVJYMLZ7YPW2XQKUOUUGKVTWVDXI: 'HostError: Error(Contract, #2)',
+} : {};

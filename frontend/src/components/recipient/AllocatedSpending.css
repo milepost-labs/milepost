@@ -1,0 +1,78 @@
+/* The escrow block: an accent-soft ground holding what is in escrow, then the
+   form that sends it to a verified payee. */
+.allocated-spending {
+  display: grid;
+  grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr);
+  gap: var(--space-5);
+  align-items: start;
+  margin-top: var(--space-6);
+  padding: var(--space-5);
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+}
+
+.allocated-spending__header {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.allocated-spending__amount {
+  font-size: 1.875rem;
+  font-weight: var(--weight-medium);
+  line-height: 1;
+  letter-spacing: var(--tracking-title);
+}
+
+.allocated-spending__amount small {
+  font-size: var(--text-sm);
+  color: var(--ink-muted);
+}
+
+.allocated-spending__title {
+  font-size: var(--text-caption);
+  line-height: var(--leading-body);
+  color: var(--ink-muted);
+}
+
+.allocated-spending__form,
+.allocated-spending__gate {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+/* Fields sit on the raised ground so they read against the tint. */
+.allocated-spending .ui-field__control {
+  background: var(--bg-raised);
+}
+
+.allocated-spending__gate,
+.allocated-spending__empty {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--ink-muted);
+}
+
+.allocated-spending__gate-reason {
+  margin: 0;
+}
+
+.allocated-spending__action {
+  align-self: flex-start;
+}
+
+.allocated-spending__verified {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--accent);
+}
+
+@media (max-width: 720px) {
+  .allocated-spending {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

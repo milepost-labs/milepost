@@ -12,8 +12,9 @@ import {
   isConnected,
   requestAccess,
   signTransaction,
+  WatchWalletChanges,
 } from '@stellar/freighter-api';
-import { networks } from '@milepost/registry';
+import { NETWORK } from '../config/network';
 import { WalletContext, EXPECTED_NETWORK_NAME, type WalletState, type WalletStatus } from './walletStore';
 
 /**
@@ -25,7 +26,7 @@ import { WalletContext, EXPECTED_NETWORK_NAME, type WalletState, type WalletStat
  * both.
  */
 
-const EXPECTED_PASSPHRASE = networks.testnet.networkPassphrase;
+const EXPECTED_PASSPHRASE = NETWORK.passphrase;
 
 
 /** Freighter returns errors in the payload rather than throwing. */
@@ -49,17 +50,11 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const [network, setNetwork] = useState<string | null>(IS_FIXTURE_MODE ? 'TESTNET' : null);
   const [networkError, setNetworkError] = useState<string | null>(null);
 
-  const readNetwork = useCallback(async () => {
-    if (IS_FIXTURE_MODE) {
-      setNetwork('TESTNET');
-      setNetworkError(null);
-      return true;
-    }
-    const result = unwrap(await getNetwork());
-    setNetwork(result.network);
-    const actual = result.network ?? 'an unknown network';
+  const applyNetwork = useCallback((reported: string, passphrase: string) => {
+    setNetwork(reported);
+    const actual = reported ?? 'an unknown network';
 
-    if (result.networkPassphrase !== EXPECTED_PASSPHRASE) {
+    if (passphrase !== EXPECTED_PASSPHRASE) {
       setNetworkError(
         `Freighter is on ${actual}, but these contracts are deployed on ${EXPECTED_NETWORK_NAME}. Switch network in Freighter to continue.`,
       );
@@ -68,6 +63,16 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     setNetworkError(null);
     return true;
   }, []);
+
+  const readNetwork = useCallback(async () => {
+    if (IS_FIXTURE_MODE) {
+      setNetwork('TESTNET');
+      setNetworkError(null);
+      return true;
+    }
+    const result = unwrap(await getNetwork());
+    return applyNetwork(result.network, result.networkPassphrase);
+  }, [applyNetwork]);
 
   // Restore an existing connection on load, so a refresh does not look like a
   // disconnect.
@@ -105,6 +110,28 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       cancelled = true;
     };
   }, [readNetwork]);
+
+  // Freighter does not push account or network switches, so poll for them
+  // while an address is held.
+  const watching = !IS_FIXTURE_MODE && address !== null;
+  useEffect(() => {
+    if (!watching) return;
+
+    let stopped = false;
+    const watcher = new WatchWalletChanges();
+    watcher.watch((change) => {
+      // A locked wallet reports an error or no address; keep what we have.
+      if (stopped || change.error || !change.address) return;
+      const onExpectedNetwork = applyNetwork(change.network, change.networkPassphrase);
+      setAddress(change.address);
+      setStatus(onExpectedNetwork ? 'connected' : 'wrong-network');
+    });
+
+    return () => {
+      stopped = true;
+      watcher.stop();
+    };
+  }, [watching, applyNetwork]);
 
   const connect = useCallback(async () => {
     if (IS_FIXTURE_MODE) {

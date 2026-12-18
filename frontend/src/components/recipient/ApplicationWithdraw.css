@@ -1,0 +1,44 @@
+/* Withdraw application section. Every value comes from a design token. */
+
+.app-withdraw {
+  margin-top: var(--space-5);
+  padding-top: var(--space-4);
+  box-shadow: inset 0 1px 0 var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.app-withdraw__gate {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  align-items: flex-start;
+}
+
+.app-withdraw__gate-reason {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+  color: var(--ink-muted);
+}
+
+/* The trigger sits left-aligned at its natural width; the 44px tap target is
+   guaranteed by the ui-button base. */
+.app-withdraw__trigger {
+  align-self: flex-start;
+}
+
+.app-withdraw__warning {
+  margin: 0 0 var(--space-4);
+  font-size: var(--text-md);
+  line-height: var(--leading-body);
+  color: var(--ink);
+}
+
+.app-withdraw__modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}

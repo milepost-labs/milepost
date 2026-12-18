@@ -4,14 +4,8 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap"
-    />
     <title>Milepost</title>
-    <meta name="description" content="Milepost — transparent funding for public goods on Stellar" />
+    <meta name="description" content="Milepost — conditional disbursement on Stellar. Money releases in tranches only when a verifier confirms a condition was met." />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="Milepost" />
     <meta property="og:description" content="Transparent funding for public goods on Stellar" />
@@ -19,7 +13,10 @@
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content="https://milepost.app/og-preview.png" />
     <meta name="twitter:title" content="Milepost" />
-    <meta name="twitter:description" content="Transparent funding for public goods on Stellar" />
+    <meta name="twitter:description" content="Conditional disbursement on Stellar. Money releases in tranches only when a verifier confirms a condition was met." />
+    <!-- The Content Security Policy is sent as a response header from
+         vercel.json, not set here. As a meta tag it also applied to the dev
+         server, which injects CSS as inline <style> and so rendered unstyled. -->
   </head>
   <body>
     <div id="root"></div>
