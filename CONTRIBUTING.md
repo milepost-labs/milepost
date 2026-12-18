@@ -120,6 +120,38 @@ CI also checks that every page and component CSS file uses design tokens
 spacing off the 4px scale. See [Design-system guard](frontend/CONTRIBUTING.md#design-system-guard)
 for details and how to run it locally (`npm run check:design-system --prefix frontend`
 or with `--diff-base <commit>` for diff mode).
+### Run every app check before you push
+
+CI runs about twenty checks on the app, across the `bindings`, `accessibility`,
+`network`, `browser` and `screenshots` jobs: lint, build and tests, but also the
+bundle budget, the sample-tag check, the design-system guard, the CSP check, the
+mainnet build and more. One command runs them all, in CI's order, and stops at
+the first failure, naming the check and the CI step it mirrors:
+
+```bash
+cd frontend
+npm ci                          # first time, or after a dependency change
+npm run check:all               # every app check CI runs
+npm run check:all -- --list     # just print them, with the CI command each mirrors
+```
+
+Two groups need something extra, and are skipped with a message saying so when
+it is missing, so a skipped check can still fail in CI:
+
+- the browser checks need Playwright's Chromium
+  (`npx playwright install chromium --with-deps`);
+- the sheet screenshots need Docker (see [Sheet screenshots](#sheet-screenshots)).
+
+It runs against the `@milepost/*` bindings installed in `frontend/node_modules`.
+If your change touches a contract, run
+`./scripts/frontend-with-local-bindings.sh frontend ../milepost-indexer` first,
+as the `bindings` job does.
+
+The list lives in `frontend/scripts/check-all.mjs`. The `bindings` job runs
+`npm run test:check-all --prefix frontend`, which reads
+`.github/workflows/ci.yml` and fails when an app job gains a check the list does
+not have, or drops one it does. When you add a check to CI, add it there too.
+
 ### Contract error explanations
 
 Every `#[contracterror]` variant in `contracts/` must have a plain-language
@@ -214,11 +246,16 @@ same file, matched on its URL, also with a reason.
 
 ## 3a. Visual Regression Screenshots
 
-The frontend ships screenshot baselines for five key screens (landing page,
-programme directory, programme detail, funder dashboard, recipient dashboard),
-captured in light and dark themes at 360 px (mobile) and 1280 px (desktop) —
-20 images total. CI compares every PR against those baselines and fails when
-a screenshot changes.
+There are two screenshot suites:
+
+- **Main screens** (`frontend/tests/screenshots.spec.ts`): five key screens
+  (landing page, programme directory, programme detail, funder dashboard,
+  recipient dashboard), in light and dark themes at 360 px and 1280 px. Their
+  baselines are not committed yet, so CI does not run this suite; the sections
+  below up to [Sheet screenshots](#sheet-screenshots) describe it.
+- **Sheets** (`frontend/tests/sheet-screenshots.spec.ts`): the creator and
+  grace-period sheets at their confirm step. CI runs it on every pull request
+  to `dev`. See [Sheet screenshots](#sheet-screenshots).
 
 ### How it works
 
@@ -258,18 +295,51 @@ the committed PNGs, and prints a `git diff --stat` reminder. Review the diff,
 confirm only the intended screens changed, then commit the new baselines in the
 same PR as the styling change.
 
-### CI behaviour
+### Sheet screenshots
 
-The `screenshots` job in `frontend/.github/workflows/ci.yml` runs on every
-pull request. On a mismatch it:
+The creator's sheets (pause, cancel, extend the release deadline, add a
+verifier) and the grace-period sheets (send the protocol fee, send unclaimed
+refunds, claim part of a refund, release several tranches) each have a baseline
+of their confirm step, the last screen before the wallet is asked to sign, in
+light and dark, at 1440 px and 360 px: 32 images in
+`frontend/tests/screenshots/sheet-screenshots.spec.ts/`.
 
-1. Fails the build.
-2. Uploads `playwright-report/` as a CI artefact (kept 14 days) so reviewers
-   can open the HTML report without re-running the job.
-3. Uploads `*-diff.png` files as a separate artefact for quick inline inspection.
+- A harness page (`frontend/tests/sheets/`) mounts the real sheet components
+  with a stand-in contract client, so the confirm step renders with a fixed
+  network fee and nothing reaches the RPC. It is built on its own into
+  `frontend/dist-sheets/` and never reaches the app's build.
+- The clock, the time zone and the locale are fixed, and the fonts are the
+  app's own, bundled from the `@fontsource` packages (pinned by
+  `package-lock.json`), so every run draws the same pixels.
+- The screenshots are taken in the Playwright Docker image pinned (by digest) in
+  `frontend/scripts/update-snapshots.sh`, on your machine and in CI alike, so
+  the browser build and the fonts are the same. Comparison has no tolerance:
+  one changed pixel fails.
 
-To fix a failing screenshot job: run `./scripts/update-snapshots.sh` locally,
-verify the diff is intentional, and push the updated PNGs.
+Run it locally from `frontend/` (needs Docker; the first run pulls the image,
+about 2 GB):
+
+```bash
+cd frontend
+npm ci                                          # builds the harness on the host
+./scripts/update-snapshots.sh sheets --check    # compare, exactly as CI does
+./scripts/update-snapshots.sh sheets            # rewrite the baselines after an intended change
+```
+
+A mismatch exits non-zero; open `frontend/playwright-report/index.html` for the
+expected, actual and diff images. To look at a sheet while working on it, run
+`npx vite --config tests/sheets/vite.config.ts` and open `/?sheet=pause` (or
+`cancel`, `extend`, `verifiers`, `sweep-fee`, `sweep-unclaimed`,
+`partial-refund`, `batch-release`).
+
+The `screenshots` job in `.github/workflows/ci.yml` runs the same `--check` on
+every pull request to `dev` and on pushes to `dev` and `main`. On a failure it
+uploads the Playwright report and the diff images as artefacts. If the change
+is intended, regenerate the baselines with the script, look at every changed
+image, and commit them in the same PR. Adding a sheet: give it an entry in
+`SHEETS` in `tests/sheets/main.tsx` and `tests/sheets/shared.ts`, and its steps
+in `tests/sheet-screenshots.spec.ts`; a sheet with no baseline fails rather than
+writing one.
 
 ### Typechecking the examples
 
@@ -477,6 +547,28 @@ python3 scripts/check-events-docs.test.py   # its own tests
 
 A new contract that publishes events also needs its section added to
 `SECTIONS` in the script.
+
+### Entry points reference
+
+[`docs/entry-points.md`](docs/entry-points.md) has a table row for every
+public contract function, saying who must authorise it. The `check` job fails
+on a function with no row and on a row for a function no contract has any more.
+Public means every `pub fn` in a `#[contractimpl]` block, and every `fn` in a
+`#[contractimpl] impl Trait for ...` block (such as `policy__`). The check reads
+only the function name at the start of the first column, under the contract's
+`## Name (...)` heading; arguments and the other columns are not checked, so
+keep who authorises it right by hand. When you add, rename or remove a public
+function, update its row in the same PR, then run, from the repository root:
+
+```bash
+python3 scripts/check-entry-points-docs.py        # the check CI runs
+python3 scripts/check-entry-points-docs.test.py   # its own tests
+```
+
+It names each difference by contract and function. A new contract needs its
+heading added to `SECTIONS` in the script, or, if it is not part of the
+protocol (like `contracts/attest-integration`), an entry with a reason in
+`NOT_DOCUMENTED`.
 
 ---
 

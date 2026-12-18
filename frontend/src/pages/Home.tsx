@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, ArrowUpRight, Check, CircleAlert } from 'lucide-react';
 import { CopyButton } from '../components/ui/CopyButton';
+import { NewTabLink } from '../components/ui/NewTabLink';
 import { LogoMark } from '../components/layout/LogoMark';
 import { RoadDemo } from '../components/landing/RoadDemo';
 import { HowItWorks } from '../components/landing/HowItWorks';
@@ -332,10 +333,10 @@ export const Home = () => {
             </div>
             <nav className="lp-dev__docs" aria-label="Documentation">
               {DOC_LINKS.map((link) => (
-                <a key={link.label} href={link.href} target="_blank" rel="noreferrer noopener">
+                <NewTabLink key={link.label} href={link.href}>
                   {link.label}
                   <ArrowUpRight aria-hidden="true" />
-                </a>
+                </NewTabLink>
               ))}
             </nav>
           </div>
@@ -345,9 +346,9 @@ export const Home = () => {
                 <span className="lp-contracts__n numeric">{String(i + 1).padStart(2, '0')}</span>
                 <div>
                   {contract.href ? (
-                    <a href={contract.href} target="_blank" rel="noreferrer noopener" className="numeric">
+                    <NewTabLink href={contract.href} className="numeric">
                       {contract.name}
-                    </a>
+                    </NewTabLink>
                   ) : (
                     <b className="numeric">{contract.name}</b>
                   )}

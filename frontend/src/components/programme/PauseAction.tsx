@@ -103,7 +103,7 @@ export function PauseAction({ client, phase, verified, onChanged }: CreatorConte
                 <strong>Stays open:</strong> refunds and sweeps, so no donor is ever trapped.
               </p>
               <p>
-                <strong>Deadlines keep running.</strong> Pausing does not move them, so time spent paused still counts
+                <strong>Deadlines keep on running.</strong> Pausing does not move them, so time spent paused still counts
                 against every window.
               </p>
             </>

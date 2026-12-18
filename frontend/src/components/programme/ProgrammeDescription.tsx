@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { CheckCircle2, ExternalLink, FileText } from 'lucide-react';
 import { VERTICALS, checkDocumentText, type ProgrammeMetadata, type ResolvedMetadata } from '../../lib/metadata';
-import { Button, Field, Notice } from '../ui';
+import { Button, Field, NewTabLink, Notice } from '../ui';
 import './ProgrammeDescription.css';
 
 function sectorLabel(vertical: string): string {
@@ -50,9 +50,9 @@ function DocumentFields({ doc }: { doc: ProgrammeMetadata }) {
             <>
               {' '}
               ·{' '}
-              <a href={doc.contact.url} target="_blank" rel="noopener noreferrer">
+              <NewTabLink href={doc.contact.url}>
                 {doc.contact.url}
-              </a>
+              </NewTabLink>
             </>
           )}
         </dd>
@@ -64,12 +64,12 @@ function DocumentFields({ doc }: { doc: ProgrammeMetadata }) {
             <ul className="metadata-doc__links">
               {doc.links.map((link, i) => (
                 <li key={i}>
-                  <a href={link.url} target="_blank" rel="noopener noreferrer">
+                  <NewTabLink href={link.url}>
                     <span>{link.label}</span>
                     <span className="metadata-doc__link-host">{linkHostname(link.url)}</span>
                     <span className="metadata-doc__link-note">opens a site outside Milepost</span>
                     <ExternalLink size={12} aria-hidden="true" />
-                  </a>
+                  </NewTabLink>
                 </li>
               ))}
             </ul>

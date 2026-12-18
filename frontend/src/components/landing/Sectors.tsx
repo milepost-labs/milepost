@@ -36,8 +36,6 @@ export function Sectors() {
     setPaused(!paused);
   };
 
-  const isAnimating = auto && !paused && !hovered;
-
   return (
     <section
       className="lp-section lp-sectors"

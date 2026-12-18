@@ -177,6 +177,7 @@ function VoteRow({ programmeId, applicant, gate, quorum }: VoteRowProps) {
         <div className="vote-row__error">
           <ErrorPanel explained={ownVoteError} onRetry={voteRead.refetch} live={false} />
         </div>
+      )}
       {!readError && application && !closed && quorum > 0 && (
         <p className="vote-row__preview">
           {soFar !== null

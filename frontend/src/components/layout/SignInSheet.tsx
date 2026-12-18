@@ -3,7 +3,7 @@ import { Info, Wallet } from 'lucide-react';
 import { useWallet } from '../../context/useWallet';
 import { explain, isFailure } from '../../lib/errors';
 import { ErrorPanel, PendingState } from '../state/AsyncStates';
-import { Modal } from '../ui';
+import { Modal, NewTabLink } from '../ui';
 import { signInNetworkNotice } from '../../lib/networkCopy';
 
 const FREIGHTER_URL = 'https://www.freighter.app/';
@@ -56,9 +56,9 @@ export function SignInSheet({ open, onClose }: { open: boolean; onClose: () => v
           {unavailable && (
             <p className="sign-in__note">
               Freighter is not installed in this browser.{' '}
-              <a href={FREIGHTER_URL} target="_blank" rel="noreferrer">
+              <NewTabLink href={FREIGHTER_URL}>
                 Get Freighter
-              </a>
+              </NewTabLink>
             </p>
           )}
           {explained &&

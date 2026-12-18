@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ExternalLink, Search } from 'lucide-react';
 import type { ProgrammeConfig } from '@milepost/program';
-import { Button, CopyButton, Field, Notice, PageHead, Receipt, StatTile } from '../components/ui';
+import { Button, CopyButton, Field, NewTabLink, Notice, PageHead, Receipt, StatTile } from '../components/ui';
 import { ErrorPanel, PendingState } from '../components/state/AsyncStates';
 import { useAnnouncer } from '../context/useAnnouncer';
 import { useSoroban } from '../context/useSoroban';
@@ -151,9 +151,9 @@ function ResultView({
           <strong>The network no longer has this transaction.</strong> The RPC keeps a recent window only. Check it’s a{' '}
           {EXPECTED_NETWORK_NAME.toLowerCase()} hash, or look it up on the explorer.
         </span>
-        <a className="ui-button ui-button--secondary ui-button--sm" href={explorerUrl(hash, EXPECTED_NETWORK_NAME)} target="_blank" rel="noreferrer">
+        <NewTabLink className="ui-button ui-button--secondary ui-button--sm" href={explorerUrl(hash, EXPECTED_NETWORK_NAME)}>
           Open the explorer
-        </a>
+        </NewTabLink>
       </Notice>
     );
   }
@@ -272,9 +272,9 @@ function RebuiltReceipt({
         />
         <div className="receipt-card__actions">
           <CopyButton value={hash} label="Copy hash" showLabel />
-          <a className="ui-button ui-button--ghost ui-button--sm" href={explorerUrl(hash, EXPECTED_NETWORK_NAME)} target="_blank" rel="noreferrer">
+          <NewTabLink className="ui-button ui-button--ghost ui-button--sm" href={explorerUrl(hash, EXPECTED_NETWORK_NAME)}>
             <ExternalLink size={16} aria-hidden="true" /> View on the explorer
-          </a>
+          </NewTabLink>
           <CopyButton value={text} label="Copy receipt as text" showLabel />
         </div>
       </section>
@@ -364,14 +364,12 @@ function RebuiltRefundReceipt({
       />
       <div className="receipt-card__actions">
         <CopyButton value={hash} label="Copy hash" showLabel />
-        <a
+        <NewTabLink
           className="ui-button ui-button--ghost ui-button--sm"
           href={explorerUrl(hash, EXPECTED_NETWORK_NAME)}
-          target="_blank"
-          rel="noreferrer"
         >
           <ExternalLink size={16} aria-hidden="true" /> View on the explorer
-        </a>
+        </NewTabLink>
         <CopyButton value={text} label="Copy receipt as text" showLabel />
       </div>
     </section>
