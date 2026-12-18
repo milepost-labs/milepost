@@ -5,6 +5,10 @@ on:
     branches: [main, main2, dev]
   pull_request:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 # Read-only by default. No job here pushes, comments or edits anything; a job
 # that ever needs more must grant it on itself.
 permissions:
