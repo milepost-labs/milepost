@@ -8,7 +8,7 @@
 import { Keypair, TransactionBuilder } from '@stellar/stellar-sdk';
 import { Client as ProgramClient } from '@milepost/program';
 import { Client as RegistryClient } from '@milepost/registry';
-import { network } from './network.js';
+import { network, run } from './network.js';
 
 const STROOPS_PER_UNIT = 10_000_000n;
 const MAX_I128 = (1n << 127n) - 1n;
@@ -69,7 +69,4 @@ async function main() {
   console.log(`Contribution sent to ${programmeId}. Transaction hash: ${hash}`);
 }
 
-main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : String(error));
-  process.exitCode = 1;
-});
+run(main);

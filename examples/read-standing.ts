@@ -7,7 +7,7 @@
  */
 
 import { Client as RecordClient } from "@milepost/record";
-import { network } from "./network.js";
+import { network, run } from "./network.js";
 
 async function main() {
   const subject = process.argv[2] || "GABC...";
@@ -29,8 +29,8 @@ async function main() {
     console.log(`  First seen: ${standing.first_seen}`);
     console.log(`  Last seen: ${standing.last_seen}`);
   } catch (err) {
-    console.error("Read failed:", err);
+    throw new Error(`Could not read the standing for ${subject}.`, { cause: err });
   }
 }
 
-main().catch(console.error);
+run(main);

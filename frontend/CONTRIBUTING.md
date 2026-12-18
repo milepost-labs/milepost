@@ -277,6 +277,21 @@ The check fails on an entry with no reason, on one nothing uses any more, and
 on a link-only host passed straight to `fetch`, an SDK `Server`, an
 `EventSource`, a `WebSocket` or `sendBeacon`.
 
+**Mainnet hosts.** A mainnet build takes its RPC and index URLs from
+`VITE_MAINNET_RPC_URL` and `VITE_MAINNET_INDEXER_URL`, which the source scan
+never sees. `vite build` with `VITE_NETWORK=mainnet` therefore checks both
+origins against connect-src as well. It fails naming each variable and the
+origin to add, for example:
+
+```
+VITE_MAINNET_RPC_URL connects to rpc.provider.example, which connect-src does not allow. Add https://rpc.provider.example to connect-src.
+```
+
+The same build also refuses an RPC or index URL that is not https or does not
+parse, and a contract id that is not a valid `C…` strkey
+(`assertMainnetEnv` in `src/config/networkEnv.ts`). Testnet builds skip both
+checks.
+
 To run it locally:
 
 ```sh
