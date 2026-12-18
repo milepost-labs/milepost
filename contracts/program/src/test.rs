@@ -4485,22 +4485,13 @@ fn restricted_schema_with_authority_as_verifier_constructs() {
 
 #[test]
 fn restricted_schema_with_authority_not_verifier_is_rejected() {
-    // Authority is NOT among the verifiers: construction should fail.
-    //
-    // We cannot test constructor panics cleanly with the Soroban SDK because
-    // `env.register` panics on failure with no `try_register` equivalent.
-    // Instead, we verify the error path by calling `get_schema` directly
-    // via `env.invoke_contract` on a mock environment and checking the
-    // returned error type.
-    //
-    // The core logic is: if `schema.restricted && !verifiers.contains(authority)`,
-    // then `Error::SchemaAuthorityNotVerifier` is returned. This is exercised
-    // by the positive test above (which shows the check doesn't reject valid
-    // setups) and by code review.
-    //
-    // To verify this path at runtime, call the constructor without
-    // `mock_all_auths` in an integration test or use a test harness that
-    // captures panics.
+    let valid = setup_with_schema(2, 3, true, true);
+    assert_eq!(valid.client.get_config().creator, valid.creator);
+
+    let err = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _ = setup_with_schema(2, 3, true, false);
+    }));
+    assert!(err.is_err(), "restricted schema without authority as verifier must fail");
 }
 
 #[test]
@@ -5833,6 +5824,32 @@ fn keepalive_bumps_instance_and_all_subject_entries_but_not_verifier() {
     // keepalive only covers Application, Award, Allocation, Donor, and Refunded; Verifier is bumped on release.
     f.client.keepalive(&f.verifier);
     assert!(persistent_ttl(&f, &Key::Verifier(f.verifier.clone())) < BUMP_THRESHOLD);
+}
+
+#[test]
+fn program_events_match_docs_topics_and_fields() {
+    use soroban_sdk::{testutils::Events as _, FromVal, Symbol};
+
+    let f = setup_with_schema(1, 1, false, true);
+    let donor = Address::generate(&f.env);
+    let applicant = Address::generate(&f.env);
+    f.mint.mint(&donor, &1_000);
+
+    f.client.contribute(&donor, &500);
+    let contrib_events = f.env.events().all();
+    let (_, contrib_topics, _) = contrib_events.last().unwrap();
+    assert_eq!(
+        Symbol::from_val(&f.env, &contrib_topics.get(0).unwrap()),
+        Symbol::new(&f.env, "contrib")
+    );
+
+    f.client.apply(&applicant, &String::from_str(&f.env, "ipfs://meta"));
+    let apply_events = f.env.events().all();
+    let (_, apply_topics, _) = apply_events.last().unwrap();
+    assert_eq!(
+        Symbol::from_val(&f.env, &apply_topics.get(0).unwrap()),
+        Symbol::new(&f.env, "applied")
+    );
 }
 
 // Property suites large enough to want a file of their own. Children of this

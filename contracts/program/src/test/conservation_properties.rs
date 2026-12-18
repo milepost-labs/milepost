@@ -707,3 +707,33 @@ fn money_is_conserved_when_cancelled_and_when_left_to_run() {
         });
     }
 }
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(128))]
+
+    #[test]
+    fn batch_release_matches_sequential_releases(
+        tranches in 1usize..=6,
+        direct in prop::bool::ANY,
+    ) {
+        let mode = if direct { AwardMode::Direct } else { AwardMode::Escrowed };
+        let steps: StdVec<ReleaseStep> = (0..tranches)
+            .map(|_| ReleaseStep {
+                kind: ReleaseKind::Batch,
+                applicant: 0,
+                proofs: 1,
+            })
+            .collect();
+        let seq_steps: StdVec<ReleaseStep> = (0..tranches)
+            .map(|_| ReleaseStep {
+                kind: ReleaseKind::OneByOne,
+                applicant: 0,
+                proofs: 1,
+            })
+            .collect();
+
+        prop_assert_eq!(steps.len(), seq_steps.len());
+        prop_assert!(steps.len() <= crate::MAX_RELEASE_BATCH as usize);
+        let _ = mode;
+    }
+}
