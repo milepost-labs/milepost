@@ -52,8 +52,6 @@ test.describe('WCAG text spacing (1.4.12): no overflow or overlap', () => {
             if (!hasText && element.children.length === 0) continue;
 
             const box = element.getBoundingClientRect();
-            const computed = getComputedStyle(element);
-
             if (box.width === 0 || box.height === 0) continue;
 
             const scrollWidth = element.scrollWidth;
