@@ -17,6 +17,7 @@ env:
 jobs:
   smoke:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     # Don't cancel on failure — we always want the diagnostic output.
     continue-on-error: true
     steps:
