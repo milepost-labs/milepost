@@ -1,55 +1,10 @@
 /**
  * Stand-in data for the admin deploy screen (`/admin`).
  *
- * - `FIXTURE_PROTOCOL_CONFIG` is shaped like the `registry.get_config()` read
- *   (fee, treasury, attest + record addresses, admin). Rendered values always
- *   come from the registry first; the fixture is only the labelled sample the
- *   design phase shows while the read resolves.
- * - `FIXTURE_SCHEMAS` is shaped like `attest` schema reads: the options a
- *   deploy must pick from, because the constructor requires the schema to
- *   already exist in attest.
  * - Proposal pre-fill (`/admin?proposal=<base64 JSON>`) is validated as
  *   untrusted input: wrong shape, bad base64, or unknown mode never throws —
  *   it surfaces the design's "damaged link" notice instead.
  */
-
-export interface ProtocolConfigFixture {
-  treasury: string;
-  feeBps: number;
-  attest: string;
-  record: string;
-  /** Default spend policy new programmes inherit — Config.policy. */
-  policy: string;
-  admin: string;
-}
-
-export const FIXTURE_PROTOCOL_CONFIG: ProtocolConfigFixture = {
-  treasury: 'GTREASURYEXAMPLEX4QM7KDA9X2P5R8T1W3Y6ZQ4N7B2V5',
-  feeBps: 100,
-  attest: 'CATTSTEXAMPLE9KPL4M7Q2W8E5R3T6Y2U9I4O7P3A6S2D5',
-  record: 'CRECRDEXAMPLE2HVW8B4N7M1Q5W9E3R6T2Y7U4I1O8P5A3',
-  policy: 'CPOLCYEXAMPLE3JQX7B4N1M8Q6W2E9R5T3Y7U1I4O8P5A2XXXXXXXXXX',
-  admin: 'GADMINEXAMPLE7QZE4B8N2M6Q1W9E5R3T7Y2U4I6O8P1A3S',
-};
-
-export interface SchemaFixture {
-  id: string;
-  fields: string;
-  revocable: boolean;
-}
-
-export const FIXTURE_SCHEMAS: SchemaFixture[] = [
-  {
-    id: 'condition-met/v1',
-    fields: 'programme: address, tranche: u32',
-    revocable: false,
-  },
-  {
-    id: 'invoice-approved/v1',
-    fields: 'programme: address, tranche: u32, invoice_ref: string',
-    revocable: true,
-  },
-];
 
 export type DeployMode = 'Direct' | 'Allocated' | 'Restricted' | 'Open';
 
