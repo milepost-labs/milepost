@@ -30,6 +30,26 @@ const noTestnetLiterals = [
   },
 ]
 
+// useTransaction can end idle with an error (a declined signature, a refused
+// simulation), so a screen that decides a write failed from
+// `tx.phase === 'error'` alone misses failures (#843). Use txFailed(tx) from
+// src/hooks/useTransaction.ts, the rule TxSheet shows failures by.
+const TX_PHASE_HINT =
+  "useTransaction can end idle with an error, so tx.phase alone misses failures. Use txFailed(tx) from src/hooks/useTransaction.ts. See 'Deciding a write's outcome' in frontend/CONTRIBUTING.md."
+const noTxPhaseOutcome = [
+  {
+    // x.phase === 'error', 'error' !== x.phase, and the other equality operators.
+    selector:
+      "BinaryExpression[operator=/^[!=]==?$/][left.type='MemberExpression'][left.property.name='phase'][right.value='error'], BinaryExpression[operator=/^[!=]==?$/][right.type='MemberExpression'][right.property.name='phase'][left.value='error']",
+    message: `A write's outcome decided by comparing .phase with 'error'. ${TX_PHASE_HINT}`,
+  },
+  {
+    // switch (tx.phase) { case 'error': … }
+    selector: "SwitchStatement[discriminant.property.name='phase'] > SwitchCase[test.value='error']",
+    message: `A write's outcome decided from case 'error' on .phase. ${TX_PHASE_HINT}`,
+  },
+]
+
 export default defineConfig([
   globalIgnores(['dist', 'dist-mainnet']),
   {
@@ -47,6 +67,21 @@ export default defineConfig([
   {
     files: ['**/*.{ts,tsx}'],
     ignores: ['src/config/**', 'src/test/**', '**/*.test.{ts,tsx}'],
+    rules: {
+      'no-restricted-syntax': ['error', ...noTestnetLiterals, ...noTxPhaseOutcome],
+    },
+  },
+  {
+    // Exceptions to noTxPhaseOutcome, each with its reason. They keep the
+    // testnet check: this block replaces the rule's options, not the rule.
+    files: [
+      // The hook that owns the phase machine: it sets and reads its own phase.
+      'src/hooks/useTransaction.ts',
+      // Shared transaction UI: TxSheet decides failure with txFailed and
+      // TxStatus renders the pending steps from the phase it is handed.
+      'src/components/state/TxSheet.tsx',
+      'src/components/state/TxStatus.tsx',
+    ],
     rules: {
       'no-restricted-syntax': ['error', ...noTestnetLiterals],
     },

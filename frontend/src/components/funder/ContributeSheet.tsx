@@ -164,6 +164,7 @@ export function ContributeSheet({
 
   // A declined signature is a choice, not a failure: it returns to Confirm.
   const declined = tx.error !== null && !isFailure(tx.error);
+  // eslint-disable-next-line no-restricted-syntax -- idle with an error is a declined signature here, shown as `declined` on Confirm, so only the error phase is a failure
   const failed = refusal ?? (tx.phase === 'error' ? tx.error : null);
   let view: View;
   if (step === 'amount') view = 'amount';
@@ -178,6 +179,7 @@ export function ContributeSheet({
     if (tx.busy) announce(phaseLabel(tx.phase));
     else if (tx.phase === 'success' && programme && value !== null) {
       announce(`Contribution of ${formatIn(value, asset)} to ${programme.name} confirmed.`);
+      // eslint-disable-next-line no-restricted-syntax -- a declined signature (idle with an error) returns to Confirm and is not alerted as a failure; see `declined`
     } else if (tx.phase === 'error' && tx.error) announce(failureAnnouncement(tx.error), 'alert');
   }, [announce, asset, programme, refusal, step, tx.busy, tx.error, tx.phase, value]);
 
