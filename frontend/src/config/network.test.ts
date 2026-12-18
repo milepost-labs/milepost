@@ -1,20 +1,28 @@
 import { describe, it, expect } from 'vitest';
-import { Networks } from '@stellar/stellar-sdk';
+import { Networks, StrKey } from '@stellar/stellar-sdk';
 import { networks as registryNetworks } from '@milepost/registry';
 import { networks as attestNetworks } from '@milepost/attest';
 import { networks as recordNetworks } from '@milepost/record';
 import { networks as policyNetworks } from '@milepost/policy-spend';
 import { NETWORK, explorerFor, resolveNetwork } from './network';
-import { MAINNET_VARS, assertMainnetEnv, missingMainnetVars } from './networkEnv';
+import {
+  MAINNET_VARS,
+  assertMainnetEnv,
+  invalidMainnetVars,
+  isContractId,
+  mainnetConnectUrls,
+  missingMainnetVars,
+} from './networkEnv';
 
 const MAINNET_ENV = {
   VITE_NETWORK: 'mainnet',
   VITE_MAINNET_RPC_URL: 'https://rpc.example.org/',
   VITE_MAINNET_INDEXER_URL: 'https://index.example.org/v1/',
-  VITE_MAINNET_REGISTRY_ID: 'CREGISTRY',
-  VITE_MAINNET_ATTEST_ID: 'CATTEST',
-  VITE_MAINNET_RECORD_ID: 'CRECORD',
-  VITE_MAINNET_POLICY_ID: 'CPOLICY',
+  // Well-formed contract strkeys (32 bytes of 0x01..0x04), not deployments.
+  VITE_MAINNET_REGISTRY_ID: 'CAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQC526',
+  VITE_MAINNET_ATTEST_ID: 'CABAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAFNSZ',
+  VITE_MAINNET_RECORD_ID: 'CABQGAYDAMBQGAYDAMBQGAYDAMBQGAYDAMBQGAYDAMBQGAYDAMBQGCK3',
+  VITE_MAINNET_POLICY_ID: 'CACAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAINCW',
 };
 
 describe('the values written out in network.ts', () => {
@@ -91,7 +99,12 @@ describe('mainnet', () => {
       passphrase: Networks.PUBLIC,
       rpcUrl: 'https://rpc.example.org',
       indexerUrl: 'https://index.example.org/v1',
-      contracts: { registry: 'CREGISTRY', attest: 'CATTEST', record: 'CRECORD', policy: 'CPOLICY' },
+      contracts: {
+        registry: MAINNET_ENV.VITE_MAINNET_REGISTRY_ID,
+        attest: MAINNET_ENV.VITE_MAINNET_ATTEST_ID,
+        record: MAINNET_ENV.VITE_MAINNET_RECORD_ID,
+        policy: MAINNET_ENV.VITE_MAINNET_POLICY_ID,
+      },
       explorer: 'public',
       friendbot: false,
       demoProgrammeId: null,
@@ -128,6 +141,70 @@ describe('mainnet', () => {
 
   it('asks nothing of a testnet build', () => {
     expect(missingMainnetVars({})).toEqual([]);
+    expect(invalidMainnetVars({ VITE_MAINNET_RPC_URL: 'http://plain.example.org' })).toEqual([]);
+    expect(mainnetConnectUrls({})).toEqual([]);
+  });
+});
+
+// #834: a mainnet build refuses values that would only fail on the live site.
+describe('mainnet values', () => {
+  it('accepts well-formed values', () => {
+    expect(invalidMainnetVars(MAINNET_ENV)).toEqual([]);
+    expect(() => assertMainnetEnv(MAINNET_ENV)).not.toThrow();
+  });
+
+  it.each([
+    [MAINNET_VARS.rpcUrl, 'http://rpc.example.org', /must use https/],
+    [MAINNET_VARS.indexerUrl, 'http://index.example.org/v1', /must use https/],
+    [MAINNET_VARS.rpcUrl, 'https//rpc.example.org', /is not a URL/],
+    [MAINNET_VARS.indexerUrl, 'index.example.org/v1', /is not a URL/],
+    [MAINNET_VARS.rpcUrl, 'https://rpcexampleorg', /no domain/],
+    [MAINNET_VARS.rpcUrl, 'wss://rpc.example.org', /must use https/],
+  ])('refuses %s=%s, naming the variable', (name, value, reason) => {
+    const env = { ...MAINNET_ENV, [name]: value };
+    const problems = invalidMainnetVars(env);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain(name);
+    expect(problems[0]).toMatch(reason);
+    expect(() => assertMainnetEnv(env)).toThrow(name);
+    expect(() => resolveNetwork(env)).toThrow(name);
+  });
+
+  it.each([
+    ['a wrong checksum', 'CAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQC527'],
+    ['an account id', 'GAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQC526'],
+    ['a short id', 'CREGISTRY'],
+    ['a lower-case id', 'caaqcaibaeaqcaibaeaqcaibaeaqcaibaeaqcaibaeaqcaibaeaqc526'],
+    ['a character outside base32', 'CAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQC5O6'],
+  ])('refuses %s for each contract variable', (_, value) => {
+    for (const name of [MAINNET_VARS.registry, MAINNET_VARS.attest, MAINNET_VARS.record, MAINNET_VARS.policy]) {
+      const env = { ...MAINNET_ENV, [name]: value };
+      expect(invalidMainnetVars(env)).toEqual([expect.stringContaining(name)]);
+      expect(() => assertMainnetEnv(env)).toThrow(name);
+    }
+  });
+
+  it('names every bad variable at once', () => {
+    const env = { ...MAINNET_ENV, VITE_MAINNET_RPC_URL: 'http://rpc.example.org', VITE_MAINNET_POLICY_ID: 'CPOLICY' };
+    expect(() => assertMainnetEnv(env)).toThrow(/VITE_MAINNET_RPC_URL[\s\S]*VITE_MAINNET_POLICY_ID/);
+  });
+
+  it('checks contract ids the same way as the SDK', () => {
+    for (const id of [
+      ...Object.values(MAINNET_ENV).filter((v) => v.startsWith('C')),
+      'CD6X33SKLUEMANS67ID3LJL572FFGERMMJCIFRW7P7EKZQLH35XT67C6',
+      'CD6X33SKLUEMANS67ID3LJL572FFGERMMJCIFRW7P7EKZQLH35XT67C7',
+      'CAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQC527',
+    ]) {
+      expect(isContractId(id)).toBe(StrKey.isValidContract(id));
+    }
+  });
+
+  it('lists the RPC and index URLs a mainnet build connects to', () => {
+    expect(mainnetConnectUrls(MAINNET_ENV).map(({ name, url }) => [name, url.host])).toEqual([
+      [MAINNET_VARS.rpcUrl, 'rpc.example.org'],
+      [MAINNET_VARS.indexerUrl, 'index.example.org'],
+    ]);
   });
 });
 
