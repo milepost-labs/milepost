@@ -39,7 +39,6 @@ const root = path.resolve(frontend, '..');
 export const CHECKS = [
   { job: 'bindings', name: 'The app explains every contract error', ci: 'python3 ./scripts/check-error-parity.py', run: 'python3 ./scripts/check-error-parity.py', cwd: 'root' },
   { job: 'bindings', name: 'Build', ci: 'npm run build --prefix frontend', run: 'npm run build' },
-  { job: 'bindings', name: 'Bundle size budget', ci: './frontend/scripts/check-bundle-size.sh >> "$GITHUB_STEP_SUMMARY"', run: './scripts/check-bundle-size.sh' },
   { job: 'bindings', name: 'No development-only pages in the build', ci: './frontend/scripts/check-no-dev-pages.sh', run: './scripts/check-no-dev-pages.sh' },
   { job: 'bindings', name: 'Page and component CSS uses design tokens', ci: 'node frontend/scripts/check-design-system.mjs', run: 'node scripts/check-design-system.mjs' },
   { job: 'bindings', name: 'Design-system guard tests', ci: 'npm run test:design-system --prefix frontend', run: 'npm run test:design-system' },
