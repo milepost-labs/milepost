@@ -7,7 +7,7 @@
  */
 
 import { Client as AttestClient } from "@milepost/attest";
-import { network } from "./network.js";
+import { network, run } from "./network.js";
 
 async function main() {
   // verify() requires uid, subject, schema (all as Buffer), and attester (string).
@@ -33,8 +33,8 @@ async function main() {
     console.log(`  UID: ${uidHex}`);
     console.log(`  Valid: ${result.result}`);
   } catch (err) {
-    console.error("Verification failed:", err);
+    throw new Error(`Could not verify attestation ${uidHex} for ${subject}.`, { cause: err });
   }
 }
 
-main().catch(console.error);
+run(main);

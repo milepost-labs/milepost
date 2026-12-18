@@ -2,7 +2,7 @@ import { execSync } from 'node:child_process'
 import { loadEnv } from 'vite'
 import { defineConfig, type Plugin } from 'vitest/config'
 import react from '@vitejs/plugin-react'
-import { assertMainnetEnv, selectedNetwork } from './src/config/networkEnv.js'
+import { assertMainnetEnv, mainnetConnectUrls, selectedNetwork } from './src/config/networkEnv.js'
 import { handleMetadataRequest, memoryBackend } from './src/lib/metadataStore.js'
 
 // The commit the app was built from, shown on /about. CI sets GITHUB_SHA;
@@ -50,13 +50,21 @@ function devMetadataStore(): Plugin {
 }
 
 // A mainnet build has no defaults: fail it up front, naming every variable
-// that is missing, rather than ship an app pointed at nothing.
+// that is missing or unusable (an http URL, a malformed contract id), rather
+// than ship an app pointed at nothing. Then check the RPC and index hosts
+// against the CSP's connect-src in vercel.json, which the source scan in
+// scripts/check-csp.mjs cannot see (#836). A testnet build skips both and
+// never loads the CSP check.
 function requireMainnetEnv(): Plugin {
   return {
     name: 'milepost-require-mainnet-env',
     apply: 'build',
-    config(_, { mode }) {
-      assertMainnetEnv({ ...loadEnv(mode, process.cwd(), 'VITE_'), ...process.env })
+    async config(_, { mode }) {
+      const env = { ...loadEnv(mode, process.cwd(), 'VITE_'), ...process.env }
+      assertMainnetEnv(env)
+      if (selectedNetwork(env) !== 'mainnet') return
+      const { assertConnectionsAllowed } = await import('./scripts/check-csp.mjs')
+      assertConnectionsAllowed(mainnetConnectUrls(env))
     },
   }
 }

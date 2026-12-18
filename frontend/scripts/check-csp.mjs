@@ -283,6 +283,44 @@ export function checkFrontend(root = FRONTEND) {
   return { violations: checkOrigins(found, sources, linkOnly), files: files.length, origins: new Set(found.map((f) => f.origin)) };
 }
 
+/**
+ * The URLs a mainnet build connects to that the policy's connect-src would
+ * block (#836). A mainnet build takes its RPC and index from environment
+ * variables, which the source scan above never sees, so a deployment on an
+ * unlisted RPC provider would build and then have every read blocked by the
+ * browser. `urls` is `[{ name, url }]`, `name` being the variable the URL came
+ * from. Returns `[{ name, origin, host }]` for each one not allowed.
+ */
+export function blockedConnections(urls, sources) {
+  return urls.flatMap(({ name, url }) => {
+    const parsed = new URL(url);
+    const target = {
+      scheme: parsed.protocol.replace(/:$/, '').toLowerCase(),
+      host: parsed.hostname.toLowerCase(),
+      port: parsed.port || undefined,
+    };
+    return allows(sources, target) ? [] : [{ name, origin: originOf(target), host: parsed.host }];
+  });
+}
+
+/**
+ * Throws, naming each host to add, when a mainnet URL is not allowed by the
+ * connect-src in `root`/vercel.json. vite.config.ts calls this for a mainnet
+ * build, so the build fails rather than the live site.
+ */
+export function assertConnectionsAllowed(urls, root = FRONTEND) {
+  const sources = connectSources(JSON.parse(fs.readFileSync(path.join(root, POLICY_FILE), 'utf8')));
+  const blocked = blockedConnections(urls, sources);
+  if (blocked.length === 0) return;
+  const lines = blocked.map(
+    ({ name, origin, host }) => `${name} connects to ${host}, which connect-src does not allow. Add ${origin} to connect-src.`,
+  );
+  throw new Error(
+    `The Content-Security-Policy in frontend/${POLICY_FILE} would block this mainnet build's connections:\n  - ${lines.join('\n  - ')}\n` +
+      'Add each host to connect-src in that file (see "Content-Security-Policy hosts" in frontend/CONTRIBUTING.md).',
+  );
+}
+
 function main() {
   let result;
   try {

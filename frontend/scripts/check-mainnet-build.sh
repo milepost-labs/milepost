@@ -22,10 +22,13 @@ cd "$root"
 
 if [ "${1:-}" != "--no-build" ]; then
   # Placeholders, not real deployments: each id is a well-formed contract
-  # strkey (32 bytes of 0x01..0x04), and the URLs use the reserved .invalid TLD.
+  # strkey (32 bytes of 0x01..0x04). The build never contacts the URLs, but
+  # it does check them (src/config/networkEnv.ts): they must be https, and
+  # their hosts must be in connect-src in vercel.json (scripts/check-csp.mjs),
+  # so they use hosts that list already allows.
   export VITE_NETWORK=mainnet
-  export VITE_MAINNET_RPC_URL=https://rpc.mainnet.invalid
-  export VITE_MAINNET_INDEXER_URL=https://indexer.mainnet.invalid/v1
+  export VITE_MAINNET_RPC_URL=https://soroban.stellar.org
+  export VITE_MAINNET_INDEXER_URL=https://milepost-labs.github.io/milepost-indexer/mainnet
   export VITE_MAINNET_REGISTRY_ID=CAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQC526
   export VITE_MAINNET_ATTEST_ID=CABAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAFNSZ
   export VITE_MAINNET_RECORD_ID=CABQGAYDAMBQGAYDAMBQGAYDAMBQGAYDAMBQGAYDAMBQGAYDAMBQGCK3

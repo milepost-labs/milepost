@@ -5,6 +5,8 @@ import path from 'node:path';
 import test from 'node:test';
 import {
   allows,
+  assertConnectionsAllowed,
+  blockedConnections,
   checkFrontend,
   checkOrigins,
   connectSources,
@@ -190,4 +192,60 @@ test('checks a whole frontend directory', () => {
   assert.equal(messages.length, 2);
   assert.match(messages[0], /friendbot\.stellar\.org.*src\/config\/network\.ts:2/);
   assert.match(messages[1], /index\.example\.org.*\.env\.production:1 \(VITE_INDEXER_URL\)/);
+});
+
+// #836: a mainnet build's RPC and index come from the environment, which the
+// source scan never sees; vite.config.ts checks them with these.
+test('blockedConnections names an unlisted mainnet RPC host and its variable', () => {
+  const sources = connectSources(policy("'self' https://soroban.stellar.org https://milepost-labs.github.io"));
+  assert.deepEqual(
+    blockedConnections(
+      [
+        { name: 'VITE_MAINNET_RPC_URL', url: 'https://rpc.unlisted-provider.example/' },
+        { name: 'VITE_MAINNET_INDEXER_URL', url: 'https://milepost-labs.github.io/milepost-indexer/mainnet' },
+      ],
+      sources,
+    ),
+    [{ name: 'VITE_MAINNET_RPC_URL', origin: 'https://rpc.unlisted-provider.example', host: 'rpc.unlisted-provider.example' }],
+  );
+});
+
+test('blockedConnections passes listed hosts, wildcards and ports as CSP matches them', () => {
+  const sources = connectSources(policy("'self' https://soroban.stellar.org *.rpc.example https://index.example:8443"));
+  assert.deepEqual(
+    blockedConnections(
+      [
+        { name: 'A', url: 'https://soroban.stellar.org' },
+        { name: 'B', url: 'https://mainnet.rpc.example/path' },
+        { name: 'C', url: 'https://index.example:8443/v1' },
+      ],
+      sources,
+    ),
+    [],
+  );
+  assert.deepEqual(
+    blockedConnections([{ name: 'D', url: 'https://index.example/v1' }], sources).map((b) => b.name),
+    ['D'],
+  );
+});
+
+test('assertConnectionsAllowed fails naming the host to add, and passes a listed one', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'csp-mainnet-'));
+  fs.writeFileSync(path.join(root, 'vercel.json'), JSON.stringify(policy("'self' https://soroban.stellar.org")));
+  assert.throws(
+    () => assertConnectionsAllowed([{ name: 'VITE_MAINNET_RPC_URL', url: 'https://rpc.unlisted-provider.example' }], root),
+    /VITE_MAINNET_RPC_URL connects to rpc\.unlisted-provider\.example.*Add https:\/\/rpc\.unlisted-provider\.example to connect-src/,
+  );
+  assert.doesNotThrow(() =>
+    assertConnectionsAllowed([{ name: 'VITE_MAINNET_RPC_URL', url: 'https://soroban.stellar.org' }], root),
+  );
+});
+
+test('the real vercel.json allows the hosts check-mainnet-build.sh builds with', () => {
+  assert.doesNotThrow(() =>
+    assertConnectionsAllowed([
+      { name: 'VITE_MAINNET_RPC_URL', url: 'https://soroban.stellar.org' },
+      { name: 'VITE_MAINNET_INDEXER_URL', url: 'https://milepost-labs.github.io/milepost-indexer/mainnet' },
+    ]),
+  );
 });

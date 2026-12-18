@@ -5,6 +5,10 @@ on:
     branches: [main, main2, dev]
   pull_request:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 # Read-only by default. No job here pushes, comments or edits anything; a job
 # that ever needs more must grant it on itself.
 permissions:
@@ -17,6 +21,7 @@ env:
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
@@ -77,6 +82,14 @@ jobs:
         run: |
           python3 scripts/check-events-docs.test.py
           python3 scripts/check-events-docs.py
+
+      # docs/entry-points.md says who must authorise every public function.
+      # Fails when a pub fn in a #[contractimpl] block has no row there, or a
+      # row names a function no contract has any more.
+      - name: Check docs/entry-points.md lists every public contract function
+        run: |
+          python3 scripts/check-entry-points-docs.test.py
+          python3 scripts/check-entry-points-docs.py
 
       # An error variant no test asserts is a guard nobody would notice
       # removing. Unreachable variants are allowlisted with a reason in
@@ -175,6 +188,7 @@ jobs:
 
   bindings:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     # The app lives in frontend/ and the indexer in its own repository, and both
     # install published @milepost/* versions, so neither sees a contract change
     # that has not been released. This job builds the bindings from this
@@ -254,6 +268,12 @@ jobs:
       - name: Test the CSP check
         run: npm run test:csp --prefix frontend
 
+      # `npm run check:all` runs every app check in this file, so a contributor
+      # can find a failure before CI does. Fails when a job here gains an app
+      # check that frontend/scripts/check-all.mjs does not list, or drops one.
+      - name: Check check:all runs every app check CI runs
+        run: npm run test:check-all --prefix frontend
+
       # Not cosmetic. The React Compiler rules here catch render-purity and
       # cascading-setState bugs that type-check cleanly and misbehave at runtime.
       - name: Lint the app
@@ -317,6 +337,7 @@ jobs:
   accessibility:
     name: Accessibility checks
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     # Every route, in both themes, on every PR to dev. Also runs on a push to
     # dev or main, so a merge that breaks the check is caught on the branch
     # rather than at the next PR.
@@ -342,6 +363,7 @@ jobs:
   network:
     name: Network setting checks
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     # The app's network is one setting, src/config/network.ts, fixed per build
     # by VITE_NETWORK. Every PR to dev, and every push to dev or main, checks
     # that nothing else names testnet and that the mainnet build still builds
@@ -416,6 +438,7 @@ jobs:
   browser:
     name: Browser checks
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     # Real browser, production headers from frontend/vercel.json. Smoke: every
     # route loads with no uncaught or console error and no CSP violation.
     # Reflow: no sideways page scroll at 320px, signed in and signed out.
@@ -453,9 +476,57 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
+  screenshots:
+    name: Sheet screenshots
+    runs-on: ubuntu-latest
+    # The creator and grace-period sheets at their confirm step, light and dark,
+    # at 1440 and 360 px, against the baselines in
+    # frontend/tests/screenshots/sheet-screenshots.spec.ts/. Any changed pixel
+    # fails. Every PR to dev, and every push to dev or main.
+    if: github.event_name != 'pull_request' || github.base_ref == 'dev'
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install
+        run: npm ci --prefix frontend
+
+      # The same script contributors run. It builds the harness here and takes
+      # the screenshots in the Playwright Docker image pinned by digest in the
+      # script, so CI and a laptop render with the same browser and fonts. See
+      # "Sheet screenshots" in CONTRIBUTING.md.
+      - name: Compare the sheet screenshots with their baselines
+        working-directory: frontend
+        run: ./scripts/update-snapshots.sh sheets --check
+
+      - name: Upload the Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sheet-screenshots-report
+          path: frontend/playwright-report/
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Upload the screenshot diffs on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sheet-screenshots-diffs
+          path: frontend/test-results/**/*-diff.png
+          retention-days: 14
+          if-no-files-found: ignore
+
   malware:
     name: Malware check
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     # Read-only, and it installs nothing: the check has no dependencies, so a
     # hostile package in a PR's lockfile is looked up, never run.
     permissions:

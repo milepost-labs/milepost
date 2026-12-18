@@ -75,7 +75,7 @@ describe('MetadataPanel', () => {
     expect(screen.getByText('Rural Clinic Stipends')).toBeTruthy();
     expect(screen.getByText('Health worker stipends')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'ada@example.org' }).getAttribute('href')).toBe('mailto:ada@example.org');
-    expect(screen.getByRole('link', { name: 'https://example.org/clinic' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /^https:\/\/example\.org\/clinic ?\(opens in a new tab\)$/ })).toBeTruthy();
     expect(
       screen.getByRole('link', { name: /Official ministry site.*not-ministry\.example.*opens a site outside Milepost/ }),
     ).toBeTruthy();
@@ -103,7 +103,7 @@ describe('MetadataPanel', () => {
 
     expect(screen.getByText('1 reviewer and verifier name, shown in the Verifiers tab')).toBeTruthy();
     expect(screen.queryByText('Links')).toBeNull();
-    expect(screen.queryByRole('link', { name: 'https://example.org/clinic' })).toBeNull();
+    expect(screen.queryByRole('link', { name: /^https:\/\/example\.org\/clinic ?\(opens in a new tab\)$/ })).toBeNull();
   });
 
   it('warns on hash mismatch and does not offer URL fallback', () => {

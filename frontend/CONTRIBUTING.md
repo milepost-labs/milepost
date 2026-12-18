@@ -62,6 +62,14 @@ npm run build   # tsc -b && vite build
 npm test        # vitest
 ```
 
+CI runs about twenty more app checks than these three. To run every one of
+them, in CI's order, stopping at the first failure with the check named:
+
+```sh
+npm run check:all              # see "Run every app check before you push" in ../CONTRIBUTING.md
+npm run check:all -- --list    # what it runs, and the CI step each mirrors
+```
+
 CI also enforces a bundle size budget (`scripts/check-bundle-size.sh`, with the
 baseline in `bundle-budget.json`) and fails on npm advisories at or above high
 severity in production dependencies (`scripts/check-npm-advisories.sh`). Raise
@@ -382,6 +390,21 @@ The check fails on an entry with no reason, on one nothing uses any more, and
 on a link-only host passed straight to `fetch`, an SDK `Server`, an
 `EventSource`, a `WebSocket` or `sendBeacon`.
 
+**Mainnet hosts.** A mainnet build takes its RPC and index URLs from
+`VITE_MAINNET_RPC_URL` and `VITE_MAINNET_INDEXER_URL`, which the source scan
+never sees. `vite build` with `VITE_NETWORK=mainnet` therefore checks both
+origins against connect-src as well. It fails naming each variable and the
+origin to add, for example:
+
+```
+VITE_MAINNET_RPC_URL connects to rpc.provider.example, which connect-src does not allow. Add https://rpc.provider.example to connect-src.
+```
+
+The same build also refuses an RPC or index URL that is not https or does not
+parse, and a contract id that is not a valid `C…` strkey
+(`assertMainnetEnv` in `src/config/networkEnv.ts`). Testnet builds skip both
+checks.
+
 To run it locally:
 
 ```sh
@@ -404,6 +427,19 @@ the no-network rule, and what the reachability check means when it fires.
 covers amounts, dates, addresses and error messages. Use them rather than
 writing a second version; `src/pages/ProgrammeDetail.tsx` shows the pattern end
 to end.
+
+### Links that open a new tab
+
+Use `NewTabLink` from `src/components/ui` for any link that opens a new tab
+(the explorer, Freighter, the index, a programme's own links). It sets
+`target="_blank"` and `rel="noopener noreferrer"`, and adds a visually hidden
+"(opens in a new tab)" so a screen reader user knows Back will not bring them
+back; the visible text is whatever you pass. With an `aria-label`, which
+replaces the text for a screen reader, the notice is appended to the label
+instead.
+
+A raw `target="_blank"` anywhere else in `src/` fails lint (`eslint.config.js`)
+and `src/test/new-tab-links.test.ts`.
 
 ## Styling
  

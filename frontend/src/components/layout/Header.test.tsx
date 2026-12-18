@@ -90,7 +90,7 @@ describe('sign-in sheet', () => {
       </WalletContext.Provider>,
     );
     expect((screen.getByRole('button', { name: /Freighter/ }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByRole('link', { name: 'Get Freighter' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /^Get Freighter ?\(opens in a new tab\)$/ })).toBeTruthy();
   });
 });
 
