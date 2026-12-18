@@ -178,6 +178,13 @@ fn constructor_stores_config_and_reviewers() {
     }
 }
 
+#[test]
+fn stranger_is_not_reported_as_reviewer() {
+    let f = setup(3, 5);
+    let stranger = Address::generate(&f.env);
+    assert!(!f.client.is_reviewer(&stranger));
+}
+
 /// Constructing with a quorum above the reviewer count would make every
 /// application permanently unfinalisable, so it is refused outright.
 ///
