@@ -247,6 +247,45 @@ to `dev`, after the rule's own tests.
 npm run lint                  # the whole app
 npx eslint src/path/to/file   # one file
 npm run test:lint-rules       # the rule's own tests, against eslint.config.js
+### Unused code
+
+Two checks keep dead code out of the app. The `unused` job in
+`.github/workflows/ci.yml` runs both on every pull request to `dev`.
+
+**Unused files, exports and dependencies.** [knip](https://knip.dev) reads the
+app's real entry points from `knip.config.ts`: `src/main.tsx`, which
+`index.html` loads, the Vercel functions in `api/`, and the scripts in
+`scripts/`. Tests and Playwright specs count as users, through knip's Vitest
+and Playwright plugins. It fails on:
+
+- a file nothing imports
+- an export nothing imports (an export also used in its own file is fine)
+- a dependency nothing imports
+- an import of a package that is not in `package.json`
+
+CSS `@import`s count too, so the font packages stay listed only while
+`src/index.css` imports them.
+
+**Files in `public/`.** Vite copies `public/` into the build as is, so knip
+can't see whether a file there is used. `scripts/check-public-assets.mjs` fails
+on any file in `public/` whose served path (`/favicon.svg` or `favicon.svg`)
+does not appear in `src/`, `index.html` or `api/`.
+
+**Ignores.** Every ignore carries its reason:
+
+- knip's are comments in `knip.config.ts`.
+- `public/` exceptions are in `scripts/public-assets-allowlist.json`, as
+  `"path": "reason"`. The check also fails on an entry with no reason, or for a
+  file that no longer exists.
+
+Prefer deleting the dead code to adding an ignore.
+
+```sh
+npm run check:unused          # knip, then the public/ check
+npm run check:unused:code     # knip alone
+npm run check:unused:public   # the public/ check alone
+npx knip --fix --allow-remove-files   # let knip delete what it can (review the diff)
+npm run test:unused      # the public/ check's own tests
 ```
 
 ### Test coverage

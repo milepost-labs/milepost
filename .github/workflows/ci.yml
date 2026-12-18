@@ -380,6 +380,39 @@ jobs:
       - name: Build for mainnet and check no sample id reached it
         run: npm run check:mainnet-build --prefix frontend
 
+  unused:
+    name: Unused code checks
+    runs-on: ubuntu-latest
+    # Unused files, exports and dependencies in the app (knip, configured in
+    # frontend/knip.config.ts), and files in frontend/public/ that nothing in
+    # src/, index.html or api/ names. A job of its own, so it reports even
+    # when lint or the build fails for another reason. See "Unused code" in
+    # frontend/CONTRIBUTING.md.
+    if: github.event_name != 'pull_request' || github.base_ref == 'dev'
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install
+        run: npm ci --prefix frontend
+
+      - name: Test the public/ asset check
+        run: npm run test:unused --prefix frontend
+
+      - name: Check for unused files, exports and dependencies (knip)
+        run: npm run check:unused:code --prefix frontend
+
+      # Runs even when knip failed, so one run reports both kinds of problem.
+      - name: Check every file in public/ is referenced
+        if: ${{ !cancelled() }}
+        run: npm run check:unused:public --prefix frontend
+
   browser:
     name: Browser checks
     runs-on: ubuntu-latest

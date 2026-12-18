@@ -17,6 +17,3 @@ export function awardFromVotes(votes: readonly bigint[], quorum: number): bigint
   return sorted[Math.floor((quorum - 1) / 2)];
 }
 
-/** The rule in one sentence, for screens that explain it. */
-export const AWARD_RULE =
-  'The award is the middle vote once the quorum is in, never an average. Votes beyond the quorum can only lower it.';
