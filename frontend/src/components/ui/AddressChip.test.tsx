@@ -103,20 +103,20 @@ describe('AddressChip component', () => {
   it('renders explorer link for account address with correct href and attributes', () => {
     render(<AddressChip address={TEST_ACCOUNT} showExplorerLink />);
 
-    const link = screen.getByRole('link', { name: 'View account on Stellar Expert' });
+    const link = screen.getByRole('link', { name: 'View account on Stellar Expert (opens in a new tab)' });
     expect(link.getAttribute('href')).toBe(`https://stellar.expert/explorer/testnet/account/${TEST_ACCOUNT}`);
     expect(link.getAttribute('target')).toBe('_blank');
-    expect(link.getAttribute('rel')).toBe('noreferrer');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
     expect(link.getAttribute('title')).toBe('View on Stellar Expert');
   });
 
   it('renders explorer link for contract address with correct contract URL and label', () => {
     render(<AddressChip address={TEST_CONTRACT} showExplorerLink network="PUBLIC" />);
 
-    const link = screen.getByRole('link', { name: 'View contract on Stellar Expert' });
+    const link = screen.getByRole('link', { name: 'View contract on Stellar Expert (opens in a new tab)' });
     expect(link.getAttribute('href')).toBe(`https://stellar.expert/explorer/public/contract/${TEST_CONTRACT}`);
     expect(link.getAttribute('target')).toBe('_blank');
-    expect(link.getAttribute('rel')).toBe('noreferrer');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
   });
 
   it('omits the explorer link when showExplorerLink is false or omitted', () => {

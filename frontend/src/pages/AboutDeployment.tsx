@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { NETWORK } from '../config/network';
 import { useSoroban } from '../context/useSoroban';
 import { INDEXER_BASE_URL } from '../lib/indexer';
-import { AddressChip, Notice, PageHead, Receipt } from '../components/ui';
+import { AddressChip, NewTabLink, Notice, PageHead, Receipt } from '../components/ui';
 import { ProtocolConfigCard } from '../components/admin/ProtocolConfigCard';
 import { usePageTitle } from '../hooks/usePageTitle';
 import './AboutDeployment.css';
@@ -125,9 +125,9 @@ export function AboutDeployment() {
                 {
                   label: 'Index',
                   value: (
-                    <a href={INDEXER_BASE_URL} target="_blank" rel="noreferrer">
+                    <NewTabLink href={INDEXER_BASE_URL}>
                       {INDEXER_BASE_URL.replace(/^https?:\/\//, '')}
-                    </a>
+                    </NewTabLink>
                   ),
                 },
               ]}

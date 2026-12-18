@@ -2,6 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { NETWORK } from '../config/network';
 import { ChunkLoadError } from '../lib/lazyWithRetry';
+import { NewTabLink } from './ui/NewTabLink';
 
 type Props = {
   children: React.ReactNode;
@@ -88,9 +89,9 @@ export class ErrorBoundary extends React.Component<Props, State> {
               wallet history before trying again.
             </p>
             <p className="typo-text" style={{ margin: '0.75rem 0 0', fontSize: 'var(--text-sm)' }}>
-              <a href={`https://stellar.expert/explorer/${NETWORK.explorer}`} target="_blank" rel="noreferrer">
+              <NewTabLink href={`https://stellar.expert/explorer/${NETWORK.explorer}`}>
                 View on Stellar Expert ({NETWORK.name})
-              </a>
+              </NewTabLink>
             </p>
           </div>
 

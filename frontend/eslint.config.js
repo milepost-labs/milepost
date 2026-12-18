@@ -29,6 +29,25 @@ const noTestnetLiterals = [
   },
 ]
 
+// A link that opens a new tab has to say so to a screen reader, or Back stops
+// working as they expect. NewTabLink in src/components/ui adds the notice, so
+// it is the one place allowed to write target="_blank" (#847).
+const NEW_TAB_HINT = 'Use <NewTabLink> from src/components/ui, which tells screen reader users the link opens a new tab.'
+const noRawNewTabLinks = [
+  {
+    selector: "JSXAttribute[name.name='target'] > Literal[value='_blank']",
+    message: `target="_blank" outside NewTabLink. ${NEW_TAB_HINT}`,
+  },
+  {
+    selector: "JSXAttribute[name.name='target'] > JSXExpressionContainer > Literal[value='_blank']",
+    message: `target="_blank" outside NewTabLink. ${NEW_TAB_HINT}`,
+  },
+  {
+    selector: "JSXAttribute[name.name='target'] > JSXExpressionContainer > TemplateLiteral[quasis.0.value.raw='_blank']",
+    message: `target="_blank" outside NewTabLink. ${NEW_TAB_HINT}`,
+  },
+]
+
 export default defineConfig([
   globalIgnores(['dist', 'dist-mainnet']),
   {
@@ -46,6 +65,13 @@ export default defineConfig([
   {
     files: ['**/*.{ts,tsx}'],
     ignores: ['src/config/**', 'src/test/**', '**/*.test.{ts,tsx}'],
+    rules: {
+      'no-restricted-syntax': ['error', ...noTestnetLiterals, ...noRawNewTabLinks],
+    },
+  },
+  {
+    // The one component that may open a new tab itself.
+    files: ['src/components/ui/NewTabLink.tsx'],
     rules: {
       'no-restricted-syntax': ['error', ...noTestnetLiterals],
     },
