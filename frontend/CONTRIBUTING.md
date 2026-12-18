@@ -183,6 +183,119 @@ npm run check:mainnet-build            # build for mainnet, then check
 bash scripts/check-mainnet-build.sh --no-build   # check an existing dist-mainnet/
 ```
 
+### No literal XLM as a programme amount's unit
+
+Programmes can be funded in any token, so a programme amount is labelled with
+the programme's own asset, from `useProgrammeAsset`. Network fees, the wallet's
+native balance and Friendbot really are XLM, and only that code may say so.
+
+`npm run lint` runs `milepost/no-literal-xlm-unit`
+(`eslint-rules/no-literal-xlm-unit.js`). It fails on:
+
+- `'XLM'` passed to `formatAmount`, `describeAmount` or `formatIn`, as the
+  asset argument or as an option value: `formatAmount(x, { asset: 'XLM' })`.
+- `'XLM'` as a JSX attribute or expression: `asset="XLM"`, `{'XLM'}`.
+- A figure followed by XLM in JSX or a template: `{amount} XLM`,
+  `placeholder="25,000 XLM"`, `` `${amount} XLM` ``.
+
+Prose that names the coin without an amount ("fees are paid in XLM") passes.
+Tests (`*.test.ts(x)` and `src/test/`) are not checked.
+
+**Allowlist.** Files where XLM really is the unit are listed in
+`eslint.config.js`, each with a comment giving its reason. Add a file there only
+if everything it formats is a fee, the native balance or Friendbot. If a file
+also shows programme amounts, disable the rule on the one line instead, and
+give a reason after `--`:
+
+```tsx
+{/* eslint-disable-next-line milepost/no-literal-xlm-unit -- the network fee is always paid in XLM */}
+```
+
+The `network` job in `.github/workflows/ci.yml` runs it on every pull request
+to `dev`, together with the rule's own tests.
+
+```sh
+npm run lint                                        # the whole app
+npx eslint src/path/to/file                         # one file
+npm run test:lint-rules                             # the rule's own tests
+```
+
+### Deciding a write's outcome
+
+`useTransaction` can end **idle with an error**: a declined signature or a
+refused simulation returns to `idle`, not `error`. A screen that checks only
+`tx.phase === 'error'` misses those failures. Decide a failure with
+`txFailed(tx)` from `src/hooks/useTransaction.ts`. It is the rule `TxSheet`
+uses: there is an error, nothing is in flight, and the write did not succeed.
+
+`npm run lint` fails on `.phase` compared with `'error'` (`===`, `!==`, `==`,
+`!=`, either way round) and on `case 'error':` in a `switch` on `.phase`. It is
+`no-restricted-syntax` (`noTxPhaseOutcome`) in `eslint.config.js`. Tests are
+not checked.
+
+**Exceptions.** These files are listed in `eslint.config.js`, each with its
+reason:
+
+- `src/hooks/useTransaction.ts`, which owns the phase.
+- `src/components/state/TxSheet.tsx` and `TxStatus.tsx`, the shared
+  transaction UI.
+
+A screen that really means the error phase, for example one that shows a
+declined signature differently from a failure, disables the rule on that line
+and gives the reason after `--`:
+
+```tsx
+// eslint-disable-next-line no-restricted-syntax -- idle with an error is a declined signature here, shown on Confirm
+```
+
+The `network` job in `.github/workflows/ci.yml` runs it on every pull request
+to `dev`, after the rule's own tests.
+
+```sh
+npm run lint                  # the whole app
+npx eslint src/path/to/file   # one file
+npm run test:lint-rules       # the rule's own tests, against eslint.config.js
+### Unused code
+
+Two checks keep dead code out of the app. The `unused` job in
+`.github/workflows/ci.yml` runs both on every pull request to `dev`.
+
+**Unused files, exports and dependencies.** [knip](https://knip.dev) reads the
+app's real entry points from `knip.config.ts`: `src/main.tsx`, which
+`index.html` loads, the Vercel functions in `api/`, and the scripts in
+`scripts/`. Tests and Playwright specs count as users, through knip's Vitest
+and Playwright plugins. It fails on:
+
+- a file nothing imports
+- an export nothing imports (an export also used in its own file is fine)
+- a dependency nothing imports
+- an import of a package that is not in `package.json`
+
+CSS `@import`s count too, so the font packages stay listed only while
+`src/index.css` imports them.
+
+**Files in `public/`.** Vite copies `public/` into the build as is, so knip
+can't see whether a file there is used. `scripts/check-public-assets.mjs` fails
+on any file in `public/` whose served path (`/favicon.svg` or `favicon.svg`)
+does not appear in `src/`, `index.html` or `api/`.
+
+**Ignores.** Every ignore carries its reason:
+
+- knip's are comments in `knip.config.ts`.
+- `public/` exceptions are in `scripts/public-assets-allowlist.json`, as
+  `"path": "reason"`. The check also fails on an entry with no reason, or for a
+  file that no longer exists.
+
+Prefer deleting the dead code to adding an ignore.
+
+```sh
+npm run check:unused          # knip, then the public/ check
+npm run check:unused:code     # knip alone
+npm run check:unused:public   # the public/ check alone
+npx knip --fix --allow-remove-files   # let knip delete what it can (review the diff)
+npm run test:unused      # the public/ check's own tests
+```
+
 ### Test coverage
 
 CI runs the suite with coverage and writes the totals and the ten

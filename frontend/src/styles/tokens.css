@@ -331,6 +331,14 @@
   outline-offset: var(--focus-offset);
 }
 
+/* A list a pager moves focus into when its Previous or Next button becomes
+   disabled (usePagerFocus). It is not in the tab order, so the rule above
+   skips it; keyboard users still need to see where focus landed. */
+.pager-target:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
 #main-content:focus {
   outline: none;
 }

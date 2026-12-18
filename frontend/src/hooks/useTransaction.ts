@@ -291,6 +291,20 @@ export function useTransaction<T = unknown>(
 }
 
 /** What to show while a transaction is in flight. */
+/**
+ * Whether a write has failed, the one rule every screen should use.
+ *
+ * `useTransaction` can end idle with an error (a declined signature, a
+ * refused simulation), so `tx.phase === 'error'` alone misses failures. A
+ * write has failed when there is an error, nothing is in flight and it did
+ * not succeed. `TxSheet` decides what to show from this, and the
+ * `no-restricted-syntax` rule in eslint.config.js keeps screens from
+ * deciding it from `tx.phase` instead (#843).
+ */
+export function txFailed(tx: Pick<TransactionState<unknown>, 'phase' | 'error' | 'busy'>): boolean {
+  return tx.phase !== 'success' && tx.error !== null && !tx.busy;
+}
+
 export function phaseLabel(phase: string): string {
   switch (phase) {
     case 'building':

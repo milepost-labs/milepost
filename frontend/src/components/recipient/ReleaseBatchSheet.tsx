@@ -4,9 +4,9 @@ import type { RecipientAwardFixture } from '../../fixtures/recipientFixtures';
 import { useAnnouncer } from '../../context/useAnnouncer';
 import { useSoroban } from '../../context/useSoroban';
 import { useWallet } from '../../context/useWallet';
-import { useTransaction } from '../../hooks/useTransaction';
+import { txFailed, useTransaction } from '../../hooks/useTransaction';
 import { useProgrammePaused } from '../../hooks/useProgrammePaused';
-import { RELEASE_BATCH_ERRORS, type Explained } from '../../lib/errors';
+import { RELEASE_BATCH_ERRORS, isFailure, type Explained } from '../../lib/errors';
 import { formatIn } from '../../lib/funding';
 import { receiptOf } from '../../lib/fundingTx';
 import { shortId } from '../../lib/programmeView';
@@ -188,11 +188,15 @@ export function ReleaseBatchSheet({
     [tx.error, refusal],
   );
 
+  // The same rule TxSheet shows the failure by, so a write that ends idle
+  // with an error is announced too (#843). A declined signature is a choice,
+  // announced quietly; a real failure interrupts (as in PartialRefundSheet).
+  const failed = txFailed(tx);
   useEffect(() => {
-    if (tx.phase === 'error' && shownError) {
-      announce(`Tranches not released. ${shownError.message} ${shownError.action ?? ''}`.trim(), 'alert');
+    if (failed && shownError) {
+      announce(`Tranches not released. ${shownError.message} ${shownError.action ?? ''}`.trim(), isFailure(shownError) ? 'alert' : 'status');
     }
-  }, [announce, tx.phase, shownError]);
+  }, [announce, failed, shownError]);
 
   const close = () => {
     if (tx.busy) return;

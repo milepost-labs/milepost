@@ -285,6 +285,31 @@ describe('Issue #614 — AwardsTab pagination', () => {
     expect((next as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it('keeps focus in the list when Next becomes disabled on the last page (#845)', () => {
+    mockedAwards = makeAwards(30);
+    renderTab();
+
+    const next = screen.getByRole('button', { name: 'Next page' });
+    next.focus();
+    fireEvent.click(next, { detail: 0 });
+
+    expect((next as HTMLButtonElement).disabled).toBe(true);
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(screen.getByRole('table', { name: 'Awards 26–30 of 30' }));
+  });
+
+  it('keeps focus in the list when Previous becomes disabled on the first page (#845)', () => {
+    mockedAwards = makeAwards(30);
+    renderTab({}, '/?awardsPage=2');
+
+    const prev = screen.getByRole('button', { name: 'Previous page' });
+    prev.focus();
+    fireEvent.click(prev, { detail: 0 });
+
+    expect((prev as HTMLButtonElement).disabled).toBe(true);
+    expect(document.activeElement).toBe(screen.getByRole('table', { name: 'Awards 1–25 of 30' }));
+  });
+
   it('advances to page 2 and shows the remaining rows', () => {
     mockedAwards = makeAwards(30);
     renderTab();

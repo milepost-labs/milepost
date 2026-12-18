@@ -382,15 +382,58 @@ jobs:
       - name: Install
         run: npm ci --prefix frontend
 
-      # Includes the no-restricted-syntax rule in frontend/eslint.config.js that
-      # rejects networks.testnet and testnet URLs outside src/config/ and tests.
-      - name: Lint, including no testnet literals outside the network setting
+      # The lint rules' own tests (frontend/eslint-rules/), so a rule that stops
+      # reporting anything fails here rather than passing every pull request.
+      - name: Test the app's local lint rules
+        run: npm run test:lint-rules --prefix frontend
+
+      # Includes the no-restricted-syntax rules in frontend/eslint.config.js that
+      # reject networks.testnet and testnet URLs outside src/config/ and tests,
+      # and a write's outcome decided from tx.phase === 'error' alone outside
+      # useTransaction and the shared transaction sheets; and
+      # milepost/no-literal-xlm-unit (frontend/eslint-rules/), which rejects a
+      # literal "XLM" as a programme amount's unit outside the allowlisted fee,
+      # native-balance and Friendbot files.
+      - name: Lint, including no testnet literals, no literal XLM amount units and no outcome from tx.phase alone
         run: npm run lint --prefix frontend
 
       # VITE_NETWORK=mainnet with placeholder ids, then fails if any address or
       # contract id from frontend/src/fixtures/ is in the output.
       - name: Build for mainnet and check no sample id reached it
         run: npm run check:mainnet-build --prefix frontend
+
+  unused:
+    name: Unused code checks
+    runs-on: ubuntu-latest
+    # Unused files, exports and dependencies in the app (knip, configured in
+    # frontend/knip.config.ts), and files in frontend/public/ that nothing in
+    # src/, index.html or api/ names. A job of its own, so it reports even
+    # when lint or the build fails for another reason. See "Unused code" in
+    # frontend/CONTRIBUTING.md.
+    if: github.event_name != 'pull_request' || github.base_ref == 'dev'
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install
+        run: npm ci --prefix frontend
+
+      - name: Test the public/ asset check
+        run: npm run test:unused --prefix frontend
+
+      - name: Check for unused files, exports and dependencies (knip)
+        run: npm run check:unused:code --prefix frontend
+
+      # Runs even when knip failed, so one run reports both kinds of problem.
+      - name: Check every file in public/ is referenced
+        if: ${{ !cancelled() }}
+        run: npm run check:unused:public --prefix frontend
 
   browser:
     name: Browser checks
