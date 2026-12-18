@@ -209,8 +209,9 @@ does not appear in `src/`, `index.html` or `api/`.
 Prefer deleting the dead code to adding an ignore.
 
 ```sh
-npm run check:unused     # knip, then the public/ check
-npx knip                 # knip alone
+npm run check:unused          # knip, then the public/ check
+npm run check:unused:code     # knip alone
+npm run check:unused:public   # the public/ check alone
 npx knip --fix --allow-remove-files   # let knip delete what it can (review the diff)
 npm run test:unused      # the public/ check's own tests
 ```

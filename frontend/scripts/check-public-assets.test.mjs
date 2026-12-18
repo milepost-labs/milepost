@@ -56,10 +56,4 @@ describe('check-public-assets (#842)', () => {
       'gone.txt: allowlisted but not in public/; remove the entry',
     ]);
   });
-
-  it('passes on the app as it is', () => {
-    const { unreferenced, problems } = check();
-    assert.deepEqual(unreferenced, []);
-    assert.deepEqual(problems, []);
-  });
 });

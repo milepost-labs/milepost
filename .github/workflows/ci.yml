@@ -395,8 +395,13 @@ jobs:
       - name: Test the public/ asset check
         run: npm run test:unused --prefix frontend
 
-      - name: Check for unused files, exports, dependencies and public/ assets
-        run: npm run check:unused --prefix frontend
+      - name: Check for unused files, exports and dependencies (knip)
+        run: npm run check:unused:code --prefix frontend
+
+      # Runs even when knip failed, so one run reports both kinds of problem.
+      - name: Check every file in public/ is referenced
+        if: ${{ !cancelled() }}
+        run: npm run check:unused:public --prefix frontend
 
   browser:
     name: Browser checks
