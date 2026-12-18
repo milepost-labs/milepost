@@ -360,9 +360,16 @@ jobs:
       - name: Install
         run: npm ci --prefix frontend
 
-      # Includes the no-restricted-syntax rule in frontend/eslint.config.js that
-      # rejects networks.testnet and testnet URLs outside src/config/ and tests.
-      - name: Lint, including no testnet literals outside the network setting
+      # The lint rules' own tests (frontend/eslint-rules/), so a rule that stops
+      # reporting anything fails here rather than passing every pull request.
+      - name: Test the app's local lint rules
+        run: npm run test:lint-rules --prefix frontend
+
+      # Includes the no-restricted-syntax rules in frontend/eslint.config.js that
+      # reject networks.testnet and testnet URLs outside src/config/ and tests,
+      # and a write's outcome decided from tx.phase === 'error' alone outside
+      # useTransaction and the shared transaction sheets.
+      - name: Lint, including no testnet literals and no outcome from tx.phase alone
         run: npm run lint --prefix frontend
 
       # VITE_NETWORK=mainnet with placeholder ids, then fails if any address or

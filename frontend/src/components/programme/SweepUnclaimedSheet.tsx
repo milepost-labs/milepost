@@ -1,7 +1,7 @@
 import { useCallback, useEffect } from 'react';
 import { useAnnouncer } from '../../context/useAnnouncer';
 import { useSoroban } from '../../context/useSoroban';
-import { useTransaction } from '../../hooks/useTransaction';
+import { txFailed, useTransaction } from '../../hooks/useTransaction';
 import { formatIn } from '../../lib/funding';
 import { receiptOf, type TxReceipt } from '../../lib/fundingTx';
 import { restoreFromAssembled } from '../../lib/restore';
@@ -64,11 +64,14 @@ export function SweepUnclaimedSheet({ programmeId, open, onClose, asset, treasur
     if (open && tx.phase === 'idle' && !tx.result) prepare();
   }, [open, tx.phase, tx.result, prepare]);
 
+  // The same rule TxSheet shows the failure by, so a write that ends idle
+  // with an error is announced too (#843).
+  const failed = txFailed(tx);
   useEffect(() => {
-    if (tx.phase === 'error' && tx.error) {
+    if (failed && tx.error) {
       announce(`The unclaimed refunds were not sent. ${tx.error.message}`, 'alert');
     }
-  }, [announce, tx.error, tx.phase]);
+  }, [announce, failed, tx.error]);
 
   const close = () => {
     if (tx.busy) return;

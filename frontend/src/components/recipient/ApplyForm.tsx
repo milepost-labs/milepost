@@ -237,6 +237,7 @@ export function ApplyForm({
 
   // Show receipt once we have one (success), even after tx.reset would clear
   // tx.phase — receipt state drives the done view, not tx.phase.
+  // eslint-disable-next-line no-restricted-syntax -- idle with an error is a declined signature, explained by the Notice below rather than the ErrorPanel
   const showReceipt = receipt !== null && tx.phase !== 'error';
   // A declined signature is a choice: useTransaction returns to idle rather
   // than error, so the form would otherwise reset with no explanation.
@@ -378,6 +379,7 @@ export function ApplyForm({
                   </Notice>
                 )}
 
+                {/* eslint-disable-next-line no-restricted-syntax -- idle with an error is a declined signature, shown by the Notice above; this panel is for failures */}
                 {tx.phase === 'error' && tx.error && <ErrorPanel explained={tx.error} onRetry={() => tx.reset()} />}
               </>
             )}

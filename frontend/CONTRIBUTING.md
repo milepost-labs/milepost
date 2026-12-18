@@ -175,6 +175,43 @@ npm run check:mainnet-build            # build for mainnet, then check
 bash scripts/check-mainnet-build.sh --no-build   # check an existing dist-mainnet/
 ```
 
+### Deciding a write's outcome
+
+`useTransaction` can end **idle with an error**: a declined signature or a
+refused simulation returns to `idle`, not `error`. A screen that checks only
+`tx.phase === 'error'` misses those failures. Decide a failure with
+`txFailed(tx)` from `src/hooks/useTransaction.ts`. It is the rule `TxSheet`
+uses: there is an error, nothing is in flight, and the write did not succeed.
+
+`npm run lint` fails on `.phase` compared with `'error'` (`===`, `!==`, `==`,
+`!=`, either way round) and on `case 'error':` in a `switch` on `.phase`. It is
+`no-restricted-syntax` (`noTxPhaseOutcome`) in `eslint.config.js`. Tests are
+not checked.
+
+**Exceptions.** These files are listed in `eslint.config.js`, each with its
+reason:
+
+- `src/hooks/useTransaction.ts`, which owns the phase.
+- `src/components/state/TxSheet.tsx` and `TxStatus.tsx`, the shared
+  transaction UI.
+
+A screen that really means the error phase, for example one that shows a
+declined signature differently from a failure, disables the rule on that line
+and gives the reason after `--`:
+
+```tsx
+// eslint-disable-next-line no-restricted-syntax -- idle with an error is a declined signature here, shown on Confirm
+```
+
+The `network` job in `.github/workflows/ci.yml` runs it on every pull request
+to `dev`, after the rule's own tests.
+
+```sh
+npm run lint                  # the whole app
+npx eslint src/path/to/file   # one file
+npm run test:lint-rules       # the rule's own tests, against eslint.config.js
+```
+
 ### Test coverage
 
 CI runs the suite with coverage and writes the totals and the ten
