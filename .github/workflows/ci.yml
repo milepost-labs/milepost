@@ -21,6 +21,7 @@ env:
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
@@ -179,6 +180,7 @@ jobs:
 
   bindings:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     # The app lives in frontend/ and the indexer in its own repository, and both
     # install published @milepost/* versions, so neither sees a contract change
     # that has not been released. This job builds the bindings from this
@@ -321,6 +323,7 @@ jobs:
   accessibility:
     name: Accessibility checks
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     # Every route, in both themes, on every PR to dev. Also runs on a push to
     # dev or main, so a merge that breaks the check is caught on the branch
     # rather than at the next PR.
@@ -346,6 +349,7 @@ jobs:
   network:
     name: Network setting checks
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     # The app's network is one setting, src/config/network.ts, fixed per build
     # by VITE_NETWORK. Every PR to dev, and every push to dev or main, checks
     # that nothing else names testnet and that the mainnet build still builds
@@ -377,6 +381,7 @@ jobs:
   browser:
     name: Browser checks
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     # Real browser, production headers from frontend/vercel.json. Smoke: every
     # route loads with no uncaught or console error and no CSP violation.
     # Reflow: no sideways page scroll at 320px, signed in and signed out.
@@ -417,6 +422,7 @@ jobs:
   malware:
     name: Malware check
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     # Read-only, and it installs nothing: the check has no dependencies, so a
     # hostile package in a PR's lockfile is looked up, never run.
     permissions:
