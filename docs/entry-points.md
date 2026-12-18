@@ -52,6 +52,7 @@ CI keeps this list complete: `scripts/check-entry-points-docs.py` compares the f
 | `deny_payees(payees)` | Creator | Any time | Allowed | `BatchTooLarge`, `NotPayee` |
 | `add_verifier(verifier)` | Creator | Any time | Allowed | `AlreadyPayee` (already a verifier) |
 | `remove_verifier(verifier)` | Creator | Any time | Allowed | `NotPayee` (not a verifier) |
+| `cancel()` | Creator | Before any tranche is released | Allowed | `Cancelled`, `NotCancellable` |
 | `extend_release_deadline(new_release_deadline)` | Creator | Before the release deadline | Allowed | `RefundsNotOpen` (window closed), `InvalidDeadlines` (not later) |
 | `pause()` | Creator | Any time, unless cancelled | — | `Paused` (already paused), `Cancelled` |
 | `unpause()` | Creator | Any time; a no-op when not paused | — | None |
