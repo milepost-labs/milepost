@@ -308,8 +308,9 @@ light and dark, at 1440 px and 360 px: 32 images in
   with a stand-in contract client, so the confirm step renders with a fixed
   network fee and nothing reaches the RPC. It is built on its own into
   `frontend/dist-sheets/` and never reaches the app's build.
-- The clock, the time zone and the locale are fixed, and the harness loads no
-  web fonts, so every run draws the same pixels.
+- The clock, the time zone and the locale are fixed, and the fonts are the
+  app's own, bundled from the `@fontsource` packages (pinned by
+  `package-lock.json`), so every run draws the same pixels.
 - The screenshots are taken in the Playwright Docker image pinned (by digest) in
   `frontend/scripts/update-snapshots.sh`, on your machine and in CI alike, so
   the browser build and the fonts are the same. Comparison has no tolerance:

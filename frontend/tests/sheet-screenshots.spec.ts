@@ -11,7 +11,8 @@
  * The sheets are mounted by the harness in tests/sheets/ (see main.tsx there)
  * with a stand-in programme client, so the confirm step renders with a fixed
  * network fee and nothing reaches the RPC. The clock and the time zone are
- * fixed too, so deadlines and dates read the same on every run.
+ * fixed too, so deadlines and dates read the same on every run, and the fonts
+ * are the app's own, bundled from @fontsource.
  *
  * Run (needs Docker, for the pinned browser and fonts the baselines were made
  * with): ./scripts/update-snapshots.sh --check
@@ -69,7 +70,8 @@ const OPEN: Record<SheetName, (page: Page) => Promise<void>> = {
   },
   'batch-release': async (page) => {
     await page.getByRole('button', { name: 'Release several' }).click();
-    await page.getByLabel(/Attestation ids/).fill(`${'a'.repeat(64)}\n${'b'.repeat(64)}`);
+    await page.getByLabel('Attestation id 1', { exact: true }).fill('a'.repeat(64));
+    await page.getByLabel('Attestation id 2', { exact: true }).fill('b'.repeat(64));
     await page.getByLabel('Attester address').fill(`GATT${'D'.repeat(52)}`);
     await page.getByRole('button', { name: 'Continue' }).click();
   },
@@ -89,6 +91,9 @@ for (const sheet of SHEET_NAMES) {
     await expect(dialog.getByRole('button', { name: SIGN[sheet] })).toBeVisible();
     // The simulated fee has landed, so the step is complete.
     await expect(dialog.getByText(/Network fee/)).toBeVisible();
+
+    // The app's fonts are bundled; wait until every face in use has loaded.
+    await page.evaluate(() => document.fonts.ready);
 
     // No caret blinking in a field that kept focus, and no focus ring that
     // depends on which control the sheet chose to focus.
