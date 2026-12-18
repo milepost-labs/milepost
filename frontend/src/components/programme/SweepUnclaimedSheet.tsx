@@ -2,6 +2,7 @@ import { useCallback, useEffect } from 'react';
 import { useAnnouncer } from '../../context/useAnnouncer';
 import { useSoroban } from '../../context/useSoroban';
 import { txFailed, useTransaction } from '../../hooks/useTransaction';
+import { isFailure } from '../../lib/errors';
 import { formatIn } from '../../lib/funding';
 import { receiptOf, type TxReceipt } from '../../lib/fundingTx';
 import { restoreFromAssembled } from '../../lib/restore';
@@ -65,11 +66,12 @@ export function SweepUnclaimedSheet({ programmeId, open, onClose, asset, treasur
   }, [open, tx.phase, tx.result, prepare]);
 
   // The same rule TxSheet shows the failure by, so a write that ends idle
-  // with an error is announced too (#843).
+  // with an error is announced too (#843). A declined signature is a choice,
+  // announced quietly; a real failure interrupts (as in PartialRefundSheet).
   const failed = txFailed(tx);
   useEffect(() => {
     if (failed && tx.error) {
-      announce(`The unclaimed refunds were not sent. ${tx.error.message}`, 'alert');
+      announce(`The unclaimed refunds were not sent. ${tx.error.message}`, isFailure(tx.error) ? 'alert' : 'status');
     }
   }, [announce, failed, tx.error]);
 

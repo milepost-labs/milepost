@@ -6,7 +6,7 @@ import { useSoroban } from '../../context/useSoroban';
 import { useWallet } from '../../context/useWallet';
 import { txFailed, useTransaction } from '../../hooks/useTransaction';
 import { useProgrammePaused } from '../../hooks/useProgrammePaused';
-import { RELEASE_BATCH_ERRORS, type Explained } from '../../lib/errors';
+import { RELEASE_BATCH_ERRORS, isFailure, type Explained } from '../../lib/errors';
 import { formatIn } from '../../lib/funding';
 import { receiptOf } from '../../lib/fundingTx';
 import { shortId } from '../../lib/programmeView';
@@ -189,11 +189,12 @@ export function ReleaseBatchSheet({
   );
 
   // The same rule TxSheet shows the failure by, so a write that ends idle
-  // with an error is announced too (#843).
+  // with an error is announced too (#843). A declined signature is a choice,
+  // announced quietly; a real failure interrupts (as in PartialRefundSheet).
   const failed = txFailed(tx);
   useEffect(() => {
     if (failed && shownError) {
-      announce(`Tranches not released. ${shownError.message} ${shownError.action ?? ''}`.trim(), 'alert');
+      announce(`Tranches not released. ${shownError.message} ${shownError.action ?? ''}`.trim(), isFailure(shownError) ? 'alert' : 'status');
     }
   }, [announce, failed, shownError]);
 
