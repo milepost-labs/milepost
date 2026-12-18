@@ -81,6 +81,15 @@ export default defineConfig({
         viewport: { width: 1280, height: 900 },
       },
     },
+    {
+      name: 'performance-signed-out',
+      testMatch: 'performance.spec.ts',
+      use: {
+        ...devices['Desktop Chrome'],
+        baseURL: SIGNED_OUT_URL,
+        viewport: { width: 1280, height: 900 },
+      },
+    },
   ],
 
   webServer: [

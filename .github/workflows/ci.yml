@@ -109,8 +109,16 @@ jobs:
       - name: Clippy
         run: cargo clippy --all-targets --all-features -- -D warnings
 
-      - name: Test
-        run: cargo test --all-features
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2
+        with:
+          tool: cargo-nextest
+
+      - name: Test (excluding property tests)
+        run: cargo nextest run --all-features --group unit-tests
+
+      - name: Property tests
+        run: cargo nextest run --all-features --group property-tests
 
       - name: Report contract sizes
         run: |
@@ -382,7 +390,8 @@ jobs:
     # Real browser, production headers from frontend/vercel.json. Smoke: every
     # route loads with no uncaught or console error and no CSP violation.
     # Reflow: no sideways page scroll at 320px, signed in and signed out.
-    # See frontend/tests/browser and "Browser checks" in CONTRIBUTING.md.
+    # Performance: the built landing page stays within LCP, CLS and TBT budgets.
+    # See frontend/tests/browser and "Browser checks" in frontend/CONTRIBUTING.md.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7

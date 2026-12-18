@@ -101,7 +101,10 @@ async function renderSheet(tranchesLeft = 3) {
 const continueButton = () => screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement;
 
 function fill(ids: string[]) {
-  fireEvent.change(screen.getByLabelText('Attestation ids (hex)'), { target: { value: ids.join('\n') } });
+  for (const [index, id] of ids.entries()) {
+    if (index >= 2) fireEvent.click(screen.getByRole('button', { name: 'Add attestation id' }));
+    fireEvent.change(screen.getByLabelText(`Attestation id ${index + 1}`), { target: { value: id } });
+  }
   fireEvent.change(screen.getByLabelText('Attester address'), { target: { value: ATTESTER } });
 }
 
@@ -156,14 +159,23 @@ describe('ReleaseBatchSheet', () => {
 
   it(`never offers more than ${MAX_RELEASE_BATCH} tranches in one batch`, async () => {
     await renderSheet(12);
-    const ids = Array.from({ length: MAX_RELEASE_BATCH + 1 }, (_, i) => i.toString(16).padStart(64, '0'));
-
+    const ids = Array.from({ length: MAX_RELEASE_BATCH }, (_, i) => i.toString(16).padStart(64, '0'));
     fill(ids);
-    expect(screen.getByText('That is 11 ids, but only 10 tranches are left to release.')).toBeTruthy();
-    expect(continueButton().disabled).toBe(true);
-
-    fill(ids.slice(0, MAX_RELEASE_BATCH));
     expect(continueButton().disabled).toBe(false);
+    expect((screen.getByRole('button', { name: 'Add attestation id' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('associates an invalid proof error with its own labelled input', async () => {
+    await renderSheet();
+    fill([PROOF_A, 'not-an-id']);
+
+    const invalid = screen.getByLabelText('Attestation id 2');
+    expect(invalid.getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById(invalid.getAttribute('aria-describedby') ?? '')?.textContent).toBe(
+      'Enter one 64-character hexadecimal attestation id.',
+    );
+    expect(screen.getByLabelText('Attestation id 1').getAttribute('aria-invalid')).toBeNull();
+    expect(continueButton().disabled).toBe(true);
   });
 
   it('treats a declined signature as a choice, with nothing released', async () => {

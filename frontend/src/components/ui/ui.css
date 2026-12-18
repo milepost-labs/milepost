@@ -21,7 +21,7 @@
   /* Touch targets below this are unreliable on a phone. */
   min-height: 44px;
 }
-.ui-button--sm { padding: 0 var(--space-4); font-size: var(--text-sm); min-height: 36px; }
+.ui-button--sm { padding: 0 var(--space-4); font-size: var(--text-sm); min-height: var(--tap-min); }
 .ui-button--full { width: 100%; }
 .ui-button:disabled,
 .ui-button[aria-disabled='true'] {

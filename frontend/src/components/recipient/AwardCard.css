@@ -200,6 +200,23 @@
   gap: var(--space-4);
 }
 
+.award-card__proof-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.award-card__proof-row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.award-card__proof-row .ui-field {
+  flex: 1;
+  min-width: 0;
+}
+
 .award-card__release-intro {
   margin: 0;
   font-size: var(--text-sm);
