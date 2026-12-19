@@ -218,7 +218,7 @@ export const FinalizeAwards = () => {
         </p>
       </PageHead>
       <ProgrammeParamNotice state={programmeParam} />
-      {!sample && <PausedBanner client={programme} />}
+      {!sample && <PausedBanner client={programme} programmeId={selected.id} />}
 
       <div className="finalize__top">
         <section className="finalize__budget" aria-label="Programme and budget">

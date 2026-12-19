@@ -33,8 +33,11 @@ const MIN_STEP_SECONDS = 60;
  * date is past the sweep deadline the contract moves the sweep deadline too,
  * so the form says so, and to when, before anything is signed.
  */
-export function ExtendDeadlineAction({ client, phase, verified, onChanged }: CreatorContext) {
-  const config = useContractResult(() => client.get_config(), [client]);
+export function ExtendDeadlineAction({ programmeId, client, phase, verified, onChanged }: CreatorContext) {
+  const config = useContractResult(() => client.get_config(), [client], {
+    contract: 'program',
+    cacheKey: `${programmeId}:get_config`,
+  });
   const [editing, setEditing] = useState(false);
   const [next, setNext] = useState<number | null>(null);
   // Fixed when the sheet opens, so the receipt describes what was sent even

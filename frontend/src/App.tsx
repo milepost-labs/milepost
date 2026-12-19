@@ -1,8 +1,7 @@
 import type { ReactElement } from "react";
-import { Suspense } from "react";
-import { BrowserRouter as Router, Routes, Route } from "react-router-dom";
+import { lazy, Suspense } from "react";
+import { BrowserRouter as Router, Routes, Route, useLocation } from "react-router-dom";
 import { ThemeProvider } from "./context/ThemeContext";
-import { SorobanProvider } from "./context/SorobanContext";
 import { WalletProvider } from "./context/WalletContext";
 import { Layout } from "./components/layout/Layout";
 import { Skeleton } from "./components/state/AsyncStates";
@@ -10,6 +9,13 @@ import { Home } from "./pages/Home";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { APP_ROUTES } from "./routes";
 import { lazyWithRetry } from "./lib/lazyWithRetry";
+
+// The protocol bindings are only needed after someone leaves the landing page.
+// Keeping their provider behind this boundary leaves the shell and landing page
+// free of the SDK on first paint.
+const DeferredSorobanProvider = lazy(() =>
+  import('./context/SorobanContext').then((module) => ({ default: module.SorobanProvider })),
+);
 
 // Route chunks load on navigation, not up front. The shell (providers,
 // layout) and the landing page (`Home`, the most-visited route and the one
@@ -130,40 +136,47 @@ function RouteFallback() {
   );
 }
 
+function AppRoutes() {
+  const location = useLocation();
+  const content = (
+    <ErrorBoundary>
+      <Suspense fallback={<RouteFallback />}>
+        <Routes>
+          <Route path="/" element={<Layout />}>
+            <Route index element={<Home />} />
+            {APP_ROUTES.map(({ path }) => (
+              <Route
+                key={path}
+                path={path.slice(1)}
+                element={ROUTE_ELEMENTS[path]}
+              />
+            ))}
+            <Route
+              path="programme/:programmeId"
+              element={<ProgrammeDetail />}
+            />
+            <Route
+              path="award/:programmeId/:recipient"
+              element={<AwardDetail />}
+            />
+            {ComponentGallery && <Route path="dev/ui" element={<ComponentGallery />} />}
+            <Route path="*" element={<NotFound />} />
+          </Route>
+        </Routes>
+      </Suspense>
+    </ErrorBoundary>
+  );
+
+  return location.pathname === '/' ? content : <DeferredSorobanProvider>{content}</DeferredSorobanProvider>;
+}
+
 function App() {
   return (
     <ThemeProvider>
       <WalletProvider>
-        <SorobanProvider>
-          <ErrorBoundary>
-            <Router>
-              <Suspense fallback={<RouteFallback />}>
-                <Routes>
-                  <Route path="/" element={<Layout />}>
-                    <Route index element={<Home />} />
-                    {APP_ROUTES.map(({ path }) => (
-                      <Route
-                        key={path}
-                        path={path.slice(1)}
-                        element={ROUTE_ELEMENTS[path]}
-                      />
-                    ))}
-                    <Route
-                      path="programme/:programmeId"
-                      element={<ProgrammeDetail />}
-                    />
-                    <Route
-                      path="award/:programmeId/:recipient"
-                      element={<AwardDetail />}
-                    />
-                    {ComponentGallery && <Route path="dev/ui" element={<ComponentGallery />} />}
-                    <Route path="*" element={<NotFound />} />
-                  </Route>
-                </Routes>
-              </Suspense>
-            </Router>
-          </ErrorBoundary>
-        </SorobanProvider>
+        <Router>
+          <AppRoutes />
+        </Router>
       </WalletProvider>
     </ThemeProvider>
   );

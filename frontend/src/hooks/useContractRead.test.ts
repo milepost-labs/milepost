@@ -20,6 +20,38 @@ function deferred<T>() {
 }
 
 describe('useContractRead', () => {
+  it('shares an in-flight read and reuses it until expiry', async () => {
+    const call = vi.fn().mockResolvedValue({ result: 'shared' });
+    const first = renderHook(() => useContractRead(call, [], { contract: 'program', cacheKey: 'p:get_config', cacheTimeMs: 20 }));
+    const second = renderHook(() => useContractRead(call, [], { contract: 'program', cacheKey: 'p:get_config', cacheTimeMs: 20 }));
+
+    await waitFor(() => expect(first.result.current.data).toBe('shared'));
+    await waitFor(() => expect(second.result.current.data).toBe('shared'));
+    expect(call).toHaveBeenCalledTimes(1);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    const third = renderHook(() => useContractRead(call, [], { contract: 'program', cacheKey: 'p:get_config', cacheTimeMs: 20 }));
+    await waitFor(() => expect(third.result.current.data).toBe('shared'));
+    expect(call).toHaveBeenCalledTimes(2);
+    first.unmount();
+    second.unmount();
+    third.unmount();
+  });
+
+  it('invalidates only the written contract after a successful transaction', async () => {
+    const program = vi.fn().mockResolvedValue({ result: 1 });
+    const registry = vi.fn().mockResolvedValue({ result: 2 });
+    const programRead = renderHook(() => useContractRead(program, [], { contract: 'program', cacheKey: 'p:phase' }));
+    const registryRead = renderHook(() => useContractRead(registry, [], { contract: 'registry', cacheKey: 'r:config' }));
+    await waitFor(() => expect(programRead.result.current.data).toBe(1));
+    await waitFor(() => expect(registryRead.result.current.data).toBe(2));
+
+    window.dispatchEvent(new CustomEvent('milepost:transaction-success', { detail: { contract: 'program' } }));
+    await waitFor(() => expect(program).toHaveBeenCalledTimes(2));
+    expect(registry).toHaveBeenCalledTimes(1);
+    programRead.unmount();
+    registryRead.unmount();
+  });
+
   it('starts loading, then shows data', async () => {
     const call = vi.fn().mockResolvedValue({ result: 42 });
 

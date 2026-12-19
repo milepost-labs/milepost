@@ -62,6 +62,15 @@ npm run build   # tsc -b && vite build
 npm test        # vitest
 ```
 
+The reduced-motion browser check runs with the production browser checks. To
+run it locally, build the browser fixtures and run `npm run test:browser`.
+It emulates `prefers-reduced-motion: reduce` on every route, verifies that CSS
+motion is disabled, and checks that self-playing landing demos do not advance.
+
+To inspect the built assets during bundle work, run `npm run bundle:visualize`
+after `npm run build`. The visualiser is a development-only Node script and is
+not imported by the application or included in the build.
+
 CI also enforces a bundle size budget (`scripts/check-bundle-size.sh`, with the
 baseline in `bundle-budget.json`) and fails on npm advisories at or above high
 severity in production dependencies (`scripts/check-npm-advisories.sh`). Raise

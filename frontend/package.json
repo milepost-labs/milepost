@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "bundle:visualize": "node scripts/visualize-bundle.mjs",
     "lint": "eslint .",
     "check:design-system": "node scripts/check-design-system.mjs",
     "test:design-system": "node --test scripts/check-design-system.test.mjs",

@@ -11,13 +11,18 @@ import './PausedBanner.css';
  */
 export function PausedBanner({
   client,
+  programmeId,
   version = 0,
 }: {
   client: ReturnType<typeof useProgramme>['client'];
+  programmeId: string;
   /** Change it to re-read, e.g. after the creator pauses or resumes. */
   version?: number;
 }) {
-  const paused = useContractRead(() => client.is_paused(), [client, version]);
+  const paused = useContractRead(() => client.is_paused(), [client, version], {
+    contract: 'program',
+    cacheKey: `${programmeId}:is_paused:${version}`,
+  });
 
   if (!paused.data) return null;
 

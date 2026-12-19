@@ -36,7 +36,7 @@ export default defineConfig({
   projects: [
     {
       name: 'smoke-signed-in',
-      testMatch: 'smoke.spec.ts',
+      testMatch: ['smoke.spec.ts', 'reduced-motion.spec.ts'],
       use: {
         ...devices['Desktop Chrome'],
         baseURL: SIGNED_IN_URL,
