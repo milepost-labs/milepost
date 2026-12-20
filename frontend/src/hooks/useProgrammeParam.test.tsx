@@ -97,28 +97,37 @@ describe('useProgrammeParam', () => {
 });
 
 describe('useProgramme', () => {
-  it('pre-selects a registry-verified programme from the parameter', async () => {
-    const { wrapper, programmeAt, registry } = setup(`/finalize?programme=${VALID_PROGRAMME_ID}`, true);
+  it('pre-selects a registry-verified programme from the parameter without reading totals', async () => {
+    const { wrapper, programmeAt, registry, clients } = setup(`/finalize?programme=${VALID_PROGRAMME_ID}`, true);
 
     const { result } = renderHook(() => useProgramme(), { wrapper });
 
     await waitFor(() => expect(result.current.linkedProgramme.status).toBe('valid'));
     expect(result.current.id).toBe(VALID_PROGRAMME_ID);
     expect(result.current.isDefault).toBe(false);
-    expect(result.current.readsEnabled).toBe(true);
     expect(registry.is_programme).toHaveBeenCalledWith({ addr: VALID_PROGRAMME_ID });
     expect(programmeAt).toHaveBeenCalledWith(VALID_PROGRAMME_ID);
+    const client = clients.get(VALID_PROGRAMME_ID);
+    expect(client?.total_contributed).not.toHaveBeenCalled();
+    expect(client?.total_granted).not.toHaveBeenCalled();
+    expect(client?.total_released).not.toHaveBeenCalled();
+    expect(client?.total_refunded).not.toHaveBeenCalled();
+    expect(client?.total_swept).not.toHaveBeenCalled();
   });
 
-  it('keeps reads disabled when the parameter is malformed', () => {
+  it('does not read totals when the parameter is malformed', () => {
     const { wrapper, registry, clients } = setup('/keepalive?programme=bad-link');
 
     const { result } = renderHook(() => useProgramme(), { wrapper });
 
     expect(result.current.id).toBe(DEMO_PROGRAMME_ID);
     expect(result.current.linkedProgramme.status).toBe('malformed');
-    expect(result.current.readsEnabled).toBe(false);
     expect(registry.is_programme).not.toHaveBeenCalled();
-    expect(clients.get(DEMO_PROGRAMME_ID)?.total_contributed).not.toHaveBeenCalled();
+    const client = clients.get(DEMO_PROGRAMME_ID);
+    expect(client?.total_contributed).not.toHaveBeenCalled();
+    expect(client?.total_granted).not.toHaveBeenCalled();
+    expect(client?.total_released).not.toHaveBeenCalled();
+    expect(client?.total_refunded).not.toHaveBeenCalled();
+    expect(client?.total_swept).not.toHaveBeenCalled();
   });
 });

@@ -1018,7 +1018,7 @@ const ProgrammeAddressGate = ({ programmeId, programme, isDefault }: Omit<Progra
  */
 export const ProgrammeDetail = () => {
   // The page reads its own figures once the address gate lets it through.
-  const { id, client, isDefault } = useProgramme({ totals: false });
+  const { id, client, isDefault } = useProgramme();
   const routeState = programmeRouteState(id);
 
   if (routeState === 'directory' || id === null) return <Navigate to="/directory" replace />;
