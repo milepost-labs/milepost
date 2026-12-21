@@ -37,6 +37,28 @@ describe('useContractRead', () => {
     third.unmount();
   });
 
+  it('keeps a slow in-flight read shared, then expires from settlement', async () => {
+    const pending = deferred<{ result: string }>();
+    const call = vi.fn().mockImplementation(() => pending.promise);
+    const first = renderHook(() => useContractRead(call, [], { contract: 'program', cacheKey: 'slow', cacheTimeMs: 20 }));
+
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    const second = renderHook(() => useContractRead(call, [], { contract: 'program', cacheKey: 'slow', cacheTimeMs: 20 }));
+    expect(call).toHaveBeenCalledTimes(1);
+
+    await act(async () => pending.resolve({ result: 'done' }));
+    await waitFor(() => expect(first.result.current.data).toBe('done'));
+    await waitFor(() => expect(second.result.current.data).toBe('done'));
+
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    const third = renderHook(() => useContractRead(call, [], { contract: 'program', cacheKey: 'slow', cacheTimeMs: 20 }));
+    await waitFor(() => expect(third.result.current.data).toBe('done'));
+    expect(call).toHaveBeenCalledTimes(2);
+    first.unmount();
+    second.unmount();
+    third.unmount();
+  });
+
   it('invalidates only the written contract after a successful transaction', async () => {
     const program = vi.fn().mockResolvedValue({ result: 1 });
     const registry = vi.fn().mockResolvedValue({ result: 2 });
@@ -48,6 +70,35 @@ describe('useContractRead', () => {
     window.dispatchEvent(new CustomEvent('milepost:transaction-success', { detail: { contract: 'program' } }));
     await waitFor(() => expect(program).toHaveBeenCalledTimes(2));
     expect(registry).toHaveBeenCalledTimes(1);
+    programRead.unmount();
+    registryRead.unmount();
+  });
+
+  it('refetches shared readers with one new simulation after invalidation', async () => {
+    const call = vi.fn().mockResolvedValue({ result: 1 });
+    const first = renderHook(() => useContractRead(call, [], { contract: 'program', cacheKey: 'p:shared' }));
+    const second = renderHook(() => useContractRead(call, [], { contract: 'program', cacheKey: 'p:shared' }));
+    await waitFor(() => expect(first.result.current.data).toBe(1));
+    await waitFor(() => expect(second.result.current.data).toBe(1));
+    expect(call).toHaveBeenCalledTimes(1);
+
+    window.dispatchEvent(new CustomEvent('milepost:transaction-success', { detail: { contract: 'program' } }));
+    await waitFor(() => expect(call).toHaveBeenCalledTimes(2));
+    first.unmount();
+    second.unmount();
+  });
+
+  it('invalidates each contract once when a legacy success event has no scope', async () => {
+    const program = vi.fn().mockResolvedValue({ result: 1 });
+    const registry = vi.fn().mockResolvedValue({ result: 2 });
+    const programRead = renderHook(() => useContractRead(program, [], { contract: 'program', cacheKey: 'p:legacy' }));
+    const registryRead = renderHook(() => useContractRead(registry, [], { contract: 'registry', cacheKey: 'r:legacy' }));
+    await waitFor(() => expect(programRead.result.current.data).toBe(1));
+    await waitFor(() => expect(registryRead.result.current.data).toBe(2));
+
+    window.dispatchEvent(new Event('milepost:transaction-success'));
+    await waitFor(() => expect(program).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(registry).toHaveBeenCalledTimes(2));
     programRead.unmount();
     registryRead.unmount();
   });

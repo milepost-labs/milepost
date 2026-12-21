@@ -40,6 +40,8 @@ export interface ContractReadOptions {
 
 interface ReadCacheEntry {
   promise: Promise<{ result: unknown }>;
+  /** `false` means the simulation is still in flight and must always be shared. */
+  settled: boolean;
   expiresAt: number;
 }
 
@@ -47,16 +49,22 @@ const DEFAULT_CACHE_TIME_MS = 3_000;
 const readCache = new Map<string, ReadCacheEntry>();
 const objectIds = new WeakMap<object, number>();
 let nextObjectId = 1;
+const invalidatedEvents = new WeakMap<Event, Set<string>>();
 
 function cacheIdentity(values: unknown[]): string {
-  const value = values.find((candidate) => (typeof candidate === 'object' && candidate !== null) || typeof candidate === 'function');
-  if (!value || (typeof value !== 'object' && typeof value !== 'function')) return 'shared';
-  let id = objectIds.get(value);
-  if (!id) {
-    id = nextObjectId++;
-    objectIds.set(value, id);
-  }
-  return String(id);
+  return values
+    .map((value) => {
+      if ((typeof value === 'object' && value !== null) || typeof value === 'function') {
+        let id = objectIds.get(value as object);
+        if (!id) {
+          id = nextObjectId++;
+          objectIds.set(value as object, id);
+        }
+        return `object:${id}`;
+      }
+      return `${typeof value}:${String(value)}`;
+    })
+    .join('|') || 'empty';
 }
 
 function scopedKey(contract: ContractName | undefined, cacheKey: string): string {
@@ -77,14 +85,30 @@ export function invalidateContractReads(contract?: ContractName): void {
 function sharedRead<T>(key: string, run: () => Promise<{ result: T }>, cacheTimeMs: number): Promise<{ result: T }> {
   const now = Date.now();
   const existing = readCache.get(key);
-  if (existing && existing.expiresAt > now) return existing.promise as Promise<{ result: T }>;
+  // A simulation can take longer than the result's cache lifetime. It is still
+  // the same in-flight read, so callers must share it until it settles.
+  if (existing && (!existing.settled || existing.expiresAt > now)) {
+    return existing.promise as Promise<{ result: T }>;
+  }
   if (existing) readCache.delete(key);
 
   const promise = run();
-  readCache.set(key, { promise: promise as Promise<{ result: unknown }>, expiresAt: now + cacheTimeMs });
-  void promise.catch(() => {
-    if (readCache.get(key)?.promise === promise) readCache.delete(key);
-  });
+  const entry: ReadCacheEntry = {
+    promise: promise as Promise<{ result: unknown }>,
+    settled: false,
+    expiresAt: Number.POSITIVE_INFINITY,
+  };
+  readCache.set(key, entry);
+  void promise.then(
+    () => {
+      if (readCache.get(key)?.promise !== promise) return;
+      entry.settled = true;
+      entry.expiresAt = Date.now() + cacheTimeMs;
+    },
+    () => {
+      if (readCache.get(key)?.promise === promise) readCache.delete(key);
+    },
+  );
   return promise;
 }
 
@@ -193,7 +217,16 @@ export function useContractRead<T>(
     const refresh = (event: Event) => {
       const detail = (event as CustomEvent<{ contract?: ContractName }>).detail;
       if (detail?.contract && detail.contract !== contract) return;
-      invalidateContractReads(contract);
+      // Every read hook hears the same DOM event. Invalidate once, then let all
+      // hooks join the newly-started shared simulation instead of each listener
+      // deleting the cache immediately before the next listener reads it.
+      const scope = contract ?? 'unknown';
+      const eventScopes = invalidatedEvents.get(event) ?? new Set<string>();
+      if (!eventScopes.has(scope)) {
+        eventScopes.add(scope);
+        invalidatedEvents.set(event, eventScopes);
+        invalidateContractReads(contract);
+      }
       setRefetching(true);
       void run();
     };
