@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Buffer } from 'buffer';
 import type { ProgrammeConfig } from '@milepost/program';
@@ -15,9 +15,12 @@ import { SAMPLE_TX_DELAY_MS, sampleSendable, sampleOutcome } from '../../lib/fun
 import { useAnnouncer } from '../../context/useAnnouncer';
 import { Empty, ErrorPanel, ErrorState, Loading } from '../state/AsyncStates';
 import { TxDone, TxPending } from '../state/TxStatus';
-import { AmountField, Button, CopyButton, Notice, SampleTag, Select, TextArea, TxExplorerLink } from '../ui';
+import { AmountField, Button, CopyButton, DisabledReason, Notice, SampleTag, Select, TextArea, TxExplorerLink } from '../ui';
 import { useContractResult } from '../../hooks/useContractRead';
+import { useProgrammePaused } from '../../hooks/useProgrammePaused';
+import { PAUSED_REASON } from '../../lib/paused';
 import { restoreFromAssembled } from '../../lib/restore';
+import { clearDraft, loadDraft, saveDraft } from '../../lib/applyDraft';
 import './ApplyForm.css';
 
 interface ApplyFormProps {
@@ -90,6 +93,32 @@ export function ApplyForm({
       ? selectedProgrammeId
       : allOpen[0]?.id ?? '';
 
+  // Restore an unsent draft whenever the programme or address changes.
+  const draftScope = `${effectiveSelection}:${address ?? ''}`;
+  const [seenScope, setSeenScope] = useState<string | null>(null);
+  const [draftRestored, setDraftRestored] = useState(false);
+  if (seenScope !== draftScope) {
+    setSeenScope(draftScope);
+    const draft = loadDraft(effectiveSelection, address);
+    setAmountInput(draft?.amount ?? '');
+    setNotes(draft?.notes ?? '');
+    setDraftRestored(draft !== null);
+  }
+
+  // Keep the draft as the applicant types, a moment after they pause.
+  useEffect(() => {
+    if (receipt !== null) return;
+    const timer = window.setTimeout(() => saveDraft(effectiveSelection, address, { amount: amountInput, notes }), 400);
+    return () => window.clearTimeout(timer);
+  }, [effectiveSelection, address, amountInput, notes, receipt]);
+
+  const discardDraft = () => {
+    clearDraft(effectiveSelection, address);
+    setAmountInput('');
+    setNotes('');
+    setDraftRestored(false);
+  };
+
   const selected = allOpen.find((p) => p.id === effectiveSelection);
   // The selected programme's own asset; null (no unit shown) until it is read.
   const asset = useProgrammeAsset(selected?.id);
@@ -108,7 +137,10 @@ export function ApplyForm({
   const minimumAward: bigint = configRead.data?.minimum_award ?? 0n;
 
   const amountResult = amountInput.trim() ? validateAmount(amountInput, { asset }) : null;
-  const isValid = amountResult?.ok === true && Boolean(effectiveSelection) && notes.trim().length > 0;
+  // A paused programme refuses applications (`Paused`, 39): say so, don't let it fail at signing.
+  const pausedState = useProgrammePaused(selectedClient);
+  const isValid =
+    amountResult?.ok === true && Boolean(effectiveSelection) && notes.trim().length > 0 && !pausedState.paused;
 
   // Warn when the entered amount is below the programme's minimum award.
   // The submit button stays enabled — apply itself does not enforce the minimum;
@@ -188,6 +220,8 @@ export function ApplyForm({
     });
 
     if (result !== null) {
+      clearDraft(effectiveSelection, address);
+      setDraftRestored(false);
       setReceipt(result);
       announce('Application submitted.');
       onSubmitted?.(effectiveSelection);
@@ -203,6 +237,7 @@ export function ApplyForm({
 
   // Show receipt once we have one (success), even after tx.reset would clear
   // tx.phase — receipt state drives the done view, not tx.phase.
+  // eslint-disable-next-line no-restricted-syntax -- idle with an error is a declined signature, explained by the Notice below rather than the ErrorPanel
   const showReceipt = receipt !== null && tx.phase !== 'error';
   // A declined signature is a choice: useTransaction returns to idle rather
   // than error, so the form would otherwise reset with no explanation.
@@ -326,9 +361,17 @@ export function ApplyForm({
                   only lower it.
                 </Notice>
 
-                <Button type="submit" disabled={!isValid}>
+                {draftRestored && <Notice tone="info">Restored the draft you started in this browser.</Notice>}
+
+                <Button type="submit" disabled={!isValid} aria-describedby={pausedState.paused ? 'apply-paused-why' : undefined}>
                   Submit application
                 </Button>
+                {(amountInput.trim() || notes.trim()) && (
+                  <Button type="button" variant="ghost" onClick={discardDraft}>
+                    Discard
+                  </Button>
+                )}
+                {pausedState.paused && <DisabledReason id="apply-paused-why">{PAUSED_REASON}</DisabledReason>}
 
                 {declined && tx.error && (
                   <Notice tone="info">
@@ -336,6 +379,7 @@ export function ApplyForm({
                   </Notice>
                 )}
 
+                {/* eslint-disable-next-line no-restricted-syntax -- idle with an error is a declined signature, shown by the Notice above; this panel is for failures */}
                 {tx.phase === 'error' && tx.error && <ErrorPanel explained={tx.error} onRetry={() => tx.reset()} />}
               </>
             )}

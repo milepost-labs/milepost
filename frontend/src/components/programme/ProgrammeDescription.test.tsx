@@ -16,7 +16,7 @@ const BASE_DOC: ProgrammeMetadata = {
     email: 'ada@example.org',
     url: 'https://example.org/clinic',
   },
-  links: [{ label: 'Programme charter', url: 'https://example.org/charter' }],
+  links: [{ label: 'Official ministry site', url: 'https://not-ministry.example/charter' }],
   labels: [
     {
       address: 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF',
@@ -75,8 +75,10 @@ describe('MetadataPanel', () => {
     expect(screen.getByText('Rural Clinic Stipends')).toBeTruthy();
     expect(screen.getByText('Health worker stipends')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'ada@example.org' }).getAttribute('href')).toBe('mailto:ada@example.org');
-    expect(screen.getByRole('link', { name: 'https://example.org/clinic' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: /Programme charter/ })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /^https:\/\/example\.org\/clinic ?\(opens in a new tab\)$/ })).toBeTruthy();
+    expect(
+      screen.getByRole('link', { name: /Official ministry site.*not-ministry\.example.*opens a site outside Milepost/ }),
+    ).toBeTruthy();
     expect(screen.getByText('2 reviewer and verifier names, shown in the Verifiers tab')).toBeTruthy();
     expect(screen.getByText('1.1.0')).toBeTruthy();
   });
@@ -101,7 +103,7 @@ describe('MetadataPanel', () => {
 
     expect(screen.getByText('1 reviewer and verifier name, shown in the Verifiers tab')).toBeTruthy();
     expect(screen.queryByText('Links')).toBeNull();
-    expect(screen.queryByRole('link', { name: 'https://example.org/clinic' })).toBeNull();
+    expect(screen.queryByRole('link', { name: /^https:\/\/example\.org\/clinic ?\(opens in a new tab\)$/ })).toBeNull();
   });
 
   it('warns on hash mismatch and does not offer URL fallback', () => {

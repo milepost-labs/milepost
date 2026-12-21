@@ -10,7 +10,8 @@
     "@milepost/attest": "*",
     "@milepost/program": "*",
     "@milepost/record": "*",
-    "@milepost/registry": "*"
+    "@milepost/registry": "*",
+    "@stellar/stellar-sdk": "^16.0.1"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

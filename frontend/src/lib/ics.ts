@@ -88,6 +88,11 @@ export function generateIcs(
       `SUMMARY:${escapeIcsText(`${d.label}: ${programmeName}`)}`,
       `DESCRIPTION:${escapeIcsText(`${d.label} for ${programmeName}.\n\n${programmeUrl}`)}`,
       `URL:${programmeUrl}`,
+      'BEGIN:VALARM',
+      'ACTION:DISPLAY',
+      'TRIGGER:-P1D',
+      `DESCRIPTION:${escapeIcsText(`Reminder: ${d.label} for ${programmeName} is tomorrow.`)}`,
+      'END:VALARM',
       'END:VEVENT',
     );
   }

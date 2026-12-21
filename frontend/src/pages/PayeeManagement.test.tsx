@@ -12,7 +12,9 @@ import {
   countBulkAddresses,
   parseAndDedupe,
   parseBulkAddresses,
+  PAYEE_ADDRESS,
 } from './payeeBulk';
+import { MAX_CONCURRENT } from '../lib/programmeReads';
 import { PayeeManagement } from './PayeeManagement';
 
 // Issue #340 — bulk verify/remove. Pure-function tests cover the parsing,
@@ -25,6 +27,8 @@ import { PayeeManagement } from './PayeeManagement';
 const VALID_A = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
 const VALID_B = 'GBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB';
 const VALID_C = 'GCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC';
+// A contract payee (multisig or escrow): `C…`, same 56-character shape.
+const CONTRACT_PAYEE = `C${'D'.repeat(55)}`;
 
 describe('parseBulkAddresses', () => {
   it('splits on newlines, trims, and drops blank lines', () => {
@@ -80,12 +84,65 @@ describe('classifyBulkAddresses', () => {
     expect(isPayee).toHaveBeenCalledWith(VALID_A);
   });
 
-  it('treats a failed on-chain read as not-yet-verified rather than dropping the address', async () => {
+  it('marks a failed on-chain read as unchecked, in either mode, rather than guessing', async () => {
     const isPayee = vi.fn(async () => {
       throw new Error('rpc down');
     });
-    const result = await classifyBulkAddresses(VALID_A, 'verify', isPayee);
-    expect(result).toEqual([{ address: VALID_A, status: 'eligible' }]);
+    expect(await classifyBulkAddresses(VALID_A, 'verify', isPayee)).toEqual([
+      { address: VALID_A, status: 'unchecked' },
+    ]);
+    expect(await classifyBulkAddresses(VALID_A, 'remove', isPayee)).toEqual([
+      { address: VALID_A, status: 'unchecked' },
+    ]);
+  });
+
+  it('keeps the rest of the list classified when only some reads fail', async () => {
+    const isPayee = vi.fn(async (address: string) => {
+      if (address === VALID_B) throw new Error('rate limited');
+      return address === VALID_A;
+    });
+    const result = await classifyBulkAddresses(`${VALID_A}\n${VALID_B}\n${VALID_C}`, 'verify', isPayee);
+    expect(result.map((entry) => entry.status)).toEqual(['already-verified', 'unchecked', 'eligible']);
+  });
+
+  it('never has more than four reads in flight, and still checks every address', async () => {
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+    const addresses = Array.from({ length: 20 }, (_, i) => `G${alphabet[i]}${'A'.repeat(54)}`);
+    let inFlight = 0;
+    let peak = 0;
+    const isPayee = vi.fn(async () => {
+      inFlight += 1;
+      peak = Math.max(peak, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      inFlight -= 1;
+      return false;
+    });
+    const result = await classifyBulkAddresses(addresses.join('\n'), 'verify', isPayee);
+    expect(MAX_CONCURRENT).toBe(4);
+    expect(peak).toBe(4);
+    expect(isPayee).toHaveBeenCalledTimes(20);
+    expect(result.map((entry) => entry.address)).toEqual(addresses);
+    expect(result.every((entry) => entry.status === 'eligible')).toBe(true);
+  });
+});
+
+describe('payee address shape', () => {
+  it('accepts an account (G…) or a contract (C…) address', () => {
+    expect(PAYEE_ADDRESS.test(VALID_A)).toBe(true);
+    expect(PAYEE_ADDRESS.test(CONTRACT_PAYEE)).toBe(true);
+  });
+
+  it('still refuses anything else', () => {
+    for (const bad of ['', 'not-valid', `S${'A'.repeat(55)}`, `C${'A'.repeat(54)}`, `C${'A'.repeat(56)}`, `C${'a'.repeat(55)}`, `C${'1'.repeat(55)}`]) {
+      expect(PAYEE_ADDRESS.test(bad)).toBe(false);
+    }
+  });
+
+  it('classifies a contract address as eligible in a bulk list', () => {
+    expect(parseAndDedupe(`${CONTRACT_PAYEE}\n${CONTRACT_PAYEE}`)).toEqual([
+      { address: CONTRACT_PAYEE, status: 'eligible' },
+      { address: CONTRACT_PAYEE, status: 'duplicate' },
+    ]);
   });
 });
 
@@ -118,22 +175,27 @@ describe('countBulkAddresses', () => {
       { address: VALID_C, status: 'duplicate' as const },
       { address: 'GSKIP', status: 'already-verified' as const },
       { address: 'GSKIP2', status: 'not-verified' as const },
+      { address: 'GUNCHECKED', status: 'unchecked' as const },
     ];
-    expect(countBulkAddresses(results)).toEqual({ eligible: 1, invalid: 1, duplicate: 1, skipped: 2 });
+    expect(countBulkAddresses(results)).toEqual({ eligible: 1, invalid: 1, duplicate: 1, skipped: 2, unchecked: 1 });
   });
 
   it('returns zeroes for nothing yet', () => {
-    expect(countBulkAddresses(null)).toEqual({ eligible: 0, invalid: 0, duplicate: 0, skipped: 0 });
+    expect(countBulkAddresses(null)).toEqual({ eligible: 0, invalid: 0, duplicate: 0, skipped: 0, unchecked: 0 });
   });
 });
 
 describe('bulkCheckSummary', () => {
-  const counts = { eligible: 60, invalid: 1, duplicate: 2, skipped: 3 };
+  const counts = { eligible: 60, invalid: 1, duplicate: 2, skipped: 3, unchecked: 0 };
 
   it('lists what was found and how it will be sent', () => {
     expect(bulkCheckSummary(counts, 'verify', 2)).toBe(
       '60 to verify, 1 invalid, 2 duplicate, 3 already verified — sent as 2 batches of up to 50.',
     );
+  });
+
+  it('says how many could not be checked', () => {
+    expect(bulkCheckSummary({ ...counts, unchecked: 4 }, 'verify', 1)).toContain('4 couldn’t check');
   });
 
   it('mentions batches only when there is more than one', () => {
@@ -305,6 +367,70 @@ describe('PayeeManagement bulk verify/remove', () => {
     expect(screen.getByText('Already verified — skipped')).toBeTruthy();
     expect(screen.getByText('Not a valid address')).toBeTruthy();
     expect(screen.getByText(/1 to verify, 1 invalid, 1 already verified/)).toBeTruthy();
+  });
+
+  it('verifies a contract address in a bulk list', async () => {
+    await renderPage();
+    fireEvent.change(screen.getByLabelText('Payee addresses'), { target: { value: `${CONTRACT_PAYEE}\nnot-valid` } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check addresses' }));
+    await screen.findByText('Will be verified');
+    expect(screen.getByText('Not a valid address')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Verify 1 payee' }));
+    await waitFor(() => expect(programme.allow_payees).toHaveBeenCalledWith({ payees: [CONTRACT_PAYEE] }));
+  }, 15000);
+
+  it('removes a contract address in a bulk list', async () => {
+    programme.is_payee.mockResolvedValue({ result: true });
+    await renderPage();
+    fireEvent.click(screen.getByRole('radio', { name: /Remove/ }));
+    fireEvent.change(screen.getByLabelText('Payee addresses'), { target: { value: CONTRACT_PAYEE } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check addresses' }));
+    await screen.findByText('Will be removed');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove 1 payee' }));
+    await waitFor(() => expect(programme.deny_payees).toHaveBeenCalledWith({ payees: [CONTRACT_PAYEE] }));
+  }, 15000);
+
+  it('shows a failed read as couldn’t check, not as verified or unverified, and does not send it', async () => {
+    programme.is_payee.mockImplementation(async ({ payee }: { payee: string }) => {
+      if (payee === VALID_B) throw new Error('rate limited');
+      return { result: payee === VALID_C };
+    });
+    await renderPage();
+    fireEvent.change(screen.getByLabelText('Payee addresses'), {
+      target: { value: `${VALID_A}\n${VALID_B}\n${VALID_C}` },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Check addresses' }));
+
+    await screen.findByText('Couldn’t check — not sent');
+    expect(screen.getByText('Will be verified')).toBeTruthy();
+    expect(screen.getByText('Already verified — skipped')).toBeTruthy();
+    expect(screen.queryByText('Not currently verified — skipped')).toBeNull();
+    expect(screen.getByText(/1 to verify, 1 already verified, 1 couldn’t check/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Verify 1 payee' })).toBeTruthy();
+  });
+
+  it('checks a long list at most four reads at a time', async () => {
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+    const many = Array.from({ length: 12 }, (_, i) => `G${alphabet[i]}${'A'.repeat(54)}`);
+    let inFlight = 0;
+    let peak = 0;
+    programme.is_payee.mockImplementation(async () => {
+      inFlight += 1;
+      peak = Math.max(peak, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      inFlight -= 1;
+      return { result: false };
+    });
+    await renderPage();
+    fireEvent.change(screen.getByLabelText('Payee addresses'), { target: { value: many.join('\n') } });
+    programme.is_payee.mockClear();
+    peak = 0;
+    fireEvent.click(screen.getByRole('button', { name: 'Check addresses' }));
+    await screen.findByText('12 to verify.');
+    expect(programme.is_payee).toHaveBeenCalledTimes(12);
+    expect(peak).toBeLessThanOrEqual(MAX_CONCURRENT);
   });
 
   it('sends only the eligible addresses via allow_payees, then clears the form', async () => {
@@ -525,6 +651,49 @@ describe('Issue #439 - Real vs Sample programmes payee management', () => {
       expect(programme.is_payee).toHaveBeenCalledWith({ payee: VALID_C });
     });
     expect(screen.getByText('Verified on-chain')).toBeDefined();
+  });
+
+  it('verifies a contract address singly, and refuses a malformed one', async () => {
+    await renderPage();
+    const form = screen.getByRole('button', { name: 'Verify payee' }).closest('form')!;
+
+    fireEvent.change(screen.getByLabelText('Payee address'), { target: { value: `C${'D'.repeat(54)}` } });
+    expect((screen.getByRole('button', { name: 'Verify payee' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.submit(form);
+    expect(await screen.findByText('Enter a valid account (G…) or contract (C…) address.')).toBeTruthy();
+    expect(programme.allow_payee).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText('Payee address'), { target: { value: CONTRACT_PAYEE } });
+    fireEvent.submit(form);
+    await waitFor(() => expect(programme.allow_payee).toHaveBeenCalledWith({ payee: CONTRACT_PAYEE }));
+  });
+
+  it('removes a verified contract payee singly', async () => {
+    const before = mocks.metadata;
+    mocks.metadata = {
+      status: 'ok',
+      doc: {
+        ...(before as Extract<ResolvedMetadata, { status: 'ok' }>).doc,
+        labels: [{ address: CONTRACT_PAYEE, role: 'payee', label: 'Escrow contract' }],
+      },
+    } as ResolvedMetadata;
+    programme.is_payee.mockResolvedValue({ result: true });
+    try {
+      await renderPage();
+      fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
+      await waitFor(() => expect(programme.deny_payee).toHaveBeenCalledWith({ payee: CONTRACT_PAYEE }));
+    } finally {
+      mocks.metadata = before;
+    }
+  });
+
+  it('checks a contract address on chain', async () => {
+    programme.is_payee.mockResolvedValue({ result: true });
+    await renderPage();
+    fireEvent.change(screen.getByLabelText('Check payee address'), { target: { value: CONTRACT_PAYEE } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check address' }));
+    await waitFor(() => expect(programme.is_payee).toHaveBeenCalledWith({ payee: CONTRACT_PAYEE }));
+    expect(await screen.findByText('Verified on-chain')).toBeDefined();
   });
 
   it('labels addresses added or removed this session as session-only', async () => {

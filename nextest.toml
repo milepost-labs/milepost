@@ -1,0 +1,17 @@
+[profile.default]
+# Property tests in contracts/program take significantly longer than other tests.
+# This configuration allows CI to run them in parallel with the rest of the suite.
+
+[profile.default.groups.unit-tests]
+# Select all tests except those in conservation_properties and allocated_properties modules
+exclude-filters = [
+  "contract-program conservation_properties::",
+  "contract-program allocated_properties::",
+]
+
+[profile.default.groups.property-tests]
+# Select only property tests from the program contract
+include-filters = [
+  "contract-program conservation_properties::",
+  "contract-program allocated_properties::",
+]

@@ -6,9 +6,8 @@
  * No funded keys needed — read-only against testnet.
  */
 
-import { Client as AttestClient, networks } from "@milepost/attest";
-
-const { contractId, networkPassphrase } = networks.testnet;
+import { Client as AttestClient } from "@milepost/attest";
+import { network, run } from "./network.js";
 
 async function main() {
   // verify() requires uid, subject, schema (all as Buffer), and attester (string).
@@ -22,9 +21,9 @@ async function main() {
   const schema = Buffer.from(schemaHex, "hex");
 
   const client = new AttestClient({
-    contractId,
-    networkPassphrase,
-    rpcUrl: "https://soroban-testnet.stellar.org",
+    contractId: network.contracts.attest,
+    networkPassphrase: network.passphrase,
+    rpcUrl: network.rpcUrl,
   });
 
   try {
@@ -34,8 +33,8 @@ async function main() {
     console.log(`  UID: ${uidHex}`);
     console.log(`  Valid: ${result.result}`);
   } catch (err) {
-    console.error("Verification failed:", err);
+    throw new Error(`Could not verify attestation ${uidHex} for ${subject}.`, { cause: err });
   }
 }
 
-main().catch(console.error);
+run(main);

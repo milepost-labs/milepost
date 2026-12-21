@@ -25,11 +25,6 @@ export interface RecipientAwardFixture {
   sample?: boolean;
 }
 
-export interface VerifiedPayeeFixture {
-  address: string;
-  label: string;
-}
-
 export interface RecipientApplicationFixture {
   programmeId: string;
   programmeName: string;
@@ -110,20 +105,6 @@ export const FIXTURE_MY_AWARDS: RecipientAwardFixture[] = SAMPLES_IN_BUILD ? [
     condition: 'Preliminary research report published',
   },
 ] : [];
-
-/**
- * Verified payees roster stand-in.
- */
-export const FIXTURE_PAYEES: VerifiedPayeeFixture[] = [
-  {
-    address: 'GCPAY7R2W8PL3KTM4HQ9VN19AZ',
-    label: 'Verified payee · Pharmacy',
-  },
-  {
-    address: 'GCPAY8D4V2MX9QRA7TL5KJ88BE',
-    label: 'Verified payee · Transport co-op',
-  },
-];
 
 /**
  * Recipient applications stand-in.

@@ -11,11 +11,6 @@ import { SAMPLES_IN_BUILD } from './inBuild';
 
 export type UserRole = 'funder' | 'applicant' | 'verifier' | 'reviewer';
 
-export interface UserProgrammeRole {
-  programmeId: string;
-  roles: UserRole[];
-}
-
 /** A signed-in user's roles across programmes, keyed by programme id. */
 export const FIXTURE_USER_ROLES: Record<string, UserRole[]> = SAMPLES_IN_BUILD ? {
   CBJWECZ3EUVNAE73YIMT2KWWNRHRF7NNWVKOLQRVOHSKYRYE32XBRPW7: ['funder'],

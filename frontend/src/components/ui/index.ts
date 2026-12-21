@@ -21,6 +21,7 @@ export {
   type DateFieldProps,
 } from './Inputs';
 export { TxExplorerLink, type TxExplorerLinkProps } from './TxExplorerLink';
+export { NewTabLink, type NewTabLinkProps } from './NewTabLink';
 export { Notice, DisabledReason, type NoticeProps, type NoticeTone } from './Notice';
 export { PageHead, type PageHeadProps } from './PageHead';
 export { Segmented, type SegmentedOption, type SegmentedProps } from './Segmented';

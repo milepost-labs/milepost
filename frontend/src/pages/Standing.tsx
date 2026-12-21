@@ -179,6 +179,7 @@ export function StandingStats({ standing }: { standing: StandingView }) {
           label={stat.label}
           value={
             stat.label === 'Total received' ? (
+              // eslint-disable-next-line milepost/no-literal-xlm-unit -- existing use: see formatXlm in src/lib/standing.ts
               <span aria-label={describeAmount(standing.totalReceived, 'XLM')}>{stat.value}</span>
             ) : (
               stat.value

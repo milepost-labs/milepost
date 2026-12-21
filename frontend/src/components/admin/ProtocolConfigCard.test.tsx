@@ -98,6 +98,27 @@ describe('ProtocolConfigCard', () => {
     expect(registry.set_fee).not.toHaveBeenCalled();
   });
 
+  it.each(['0x10', '1e2', '1.0', '+5', '-1', ' ', ''])('refuses the fee %j without sending', async (value) => {
+    mocks.address = ADMIN;
+    renderCard();
+
+    fireEvent.change(await screen.findByLabelText(/Protocol fee/), { target: { value } });
+    fireEvent.click(screen.getByRole('button', { name: 'Set fee' }));
+
+    expect(await screen.findByText(/whole number of basis points/i)).toBeTruthy();
+    expect(registry.set_fee).not.toHaveBeenCalled();
+  });
+
+  it.each([['0', 0], ['1000', 1000], [' 400 ', 400]])('accepts the fee %j', async (value, bps) => {
+    mocks.address = ADMIN;
+    renderCard();
+
+    fireEvent.change(await screen.findByLabelText(/Protocol fee/), { target: { value } });
+    fireEvent.click(screen.getByRole('button', { name: 'Set fee' }));
+
+    await waitFor(() => expect(registry.set_fee).toHaveBeenCalledWith({ fee_bps: bps }));
+  });
+
   it('sets a valid fee and refetches the config', async () => {
     mocks.address = ADMIN;
     renderCard();

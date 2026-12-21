@@ -13,6 +13,8 @@ import { Empty, ErrorPanel, ErrorState, PendingState } from '../components/state
 import { TxSheet } from '../components/state/TxSheet';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { truncateAddress } from '../lib/format';
+import { downloadFile, payeesToCsv } from '../lib/csv';
+import { addressFromInput } from '../lib/explorerAddress';
 import { FIXTURE_PROGRAMMES } from '../fixtures/programmes';
 import { FIXTURE_PAYEES, type PayeeFixture } from '../fixtures/payeeFixtures';
 import { samplesEnabled } from '../lib/samples';
@@ -25,13 +27,13 @@ import {
   classifyBulkAddresses,
   countBulkAddresses,
   parseBulkAddresses,
+  PAYEE_ADDRESS,
   type BulkAddress,
   type BulkMode,
 } from './payeeBulk';
 import './PayeeManagement.css';
 
 const PROGRAMME_ADDRESS = /^C[A-Z2-7]{55}$/;
-const PAYEE_ADDRESS = /^G[A-Z2-7]{55}$/;
 
 type PayeeStatus = 'checking' | 'verified' | 'unverified' | 'error';
 
@@ -140,9 +142,14 @@ export const PayeeManagement = () => {
 
   const handleCheckAddress = async () => {
     if (!programme) return;
-    const addr = checkInput.trim();
+    const parsed = addressFromInput(checkInput);
+    if (!parsed.ok) {
+      setCheckError(parsed.reason);
+      return;
+    }
+    const addr = parsed.address;
     if (!PAYEE_ADDRESS.test(addr)) {
-      setCheckError('Enter a valid Stellar address.');
+      setCheckError('Enter a valid account (G…) or contract (C…) address.');
       return;
     }
     setCheckError(null);
@@ -197,6 +204,18 @@ export const PayeeManagement = () => {
     };
   }, [programme, addressesToCheck]);
 
+  const handleExportCsv = () => {
+    if (!programmeId) return;
+    const labelOf = (address: string) =>
+      payeeNameByAddress.get(address) ?? candidates.find((c) => c.address.trim() === address)?.label ?? '';
+    const rows = addressesToCheck.map((address) => ({
+      address,
+      label: labelOf(address),
+      status: statusByAddress[address] ?? 'checking',
+    }));
+    downloadFile(payeesToCsv(rows), `payees-${programmeId}.csv`, 'text/csv;charset=utf-8');
+  };
+
   const remember = (payee: PayeeFixture) => {
     if (!programmeId) return;
     if (candidates.some((c) => c.address === payee.address)) return;
@@ -240,9 +259,14 @@ export const PayeeManagement = () => {
       setAddError('Choose a programme first.');
       return;
     }
-    const address = addressInput.trim();
+    const parsed = addressFromInput(addressInput);
+    if (!parsed.ok) {
+      setAddError(parsed.reason);
+      return;
+    }
+    const address = parsed.address;
     if (!PAYEE_ADDRESS.test(address)) {
-      setAddError('Enter a valid Stellar address.');
+      setAddError('Enter a valid account (G…) or contract (C…) address.');
       return;
     }
     setAddError(null);
@@ -283,7 +307,8 @@ export const PayeeManagement = () => {
     }
   };
 
-  const canSubmit = Boolean(programme) && isCreator && PAYEE_ADDRESS.test(addressInput.trim());
+  const parsedAdd = addressFromInput(addressInput);
+  const canSubmit = Boolean(programme) && isCreator && parsedAdd.ok && PAYEE_ADDRESS.test(parsedAdd.address);
 
   // --- Bulk verify / remove (issue #340) ---------------------------------
   const [bulkMode, setBulkMode] = useState<BulkMode>('verify');
@@ -481,6 +506,11 @@ export const PayeeManagement = () => {
               <h2 id="payee-list">
                 {isSample ? 'Verified payees' : 'Payees changed in this tab'} {isSample && <SampleTag />}
               </h2>
+              {addressesToCheck.length > 0 && (
+                <Button size="sm" variant="secondary" onClick={handleExportCsv}>
+                  Export CSV
+                </Button>
+              )}
               {isSample ? (
                 candidates.length === 0 ? (
                   <p className="payee-mgmt__fine">
@@ -610,7 +640,7 @@ export const PayeeManagement = () => {
                 <div className="payee-mgmt__row">
                   <Field
                     label="Check payee address"
-                    placeholder="G…"
+                    placeholder="G… or C…"
                     value={checkInput}
                     onChange={(event) => {
                       setCheckInput(event.target.value);
@@ -666,7 +696,7 @@ export const PayeeManagement = () => {
                     setAddError(null);
                   }}
                   error={addError}
-                  hint="Check it with the payee directly. A payment to a wrong address can’t be reversed."
+                  hint="A payee can be an account (G…) or a contract (C…). Check it with the payee directly. A payment to a wrong address can’t be reversed."
                   disabled={!isCreator}
                   autoComplete="off"
                   spellCheck={false}
@@ -707,8 +737,8 @@ export const PayeeManagement = () => {
               />
               <TextArea
                 label="Payee addresses"
-                hint="One Stellar address per line."
-                placeholder={'G…\nG…\nG…'}
+                hint="One address per line. A payee can be an account (G…) or a contract (C…)."
+                placeholder={'G… or C…\nG… or C…'}
                 rows={6}
                 value={bulkText}
                 onChange={(event) => {
@@ -734,7 +764,14 @@ export const PayeeManagement = () => {
                 <div className="payee-mgmt__bulk-results">
                   <ul className="payee-mgmt__bulk-list">
                     {bulkResults.map((entry) => {
-                      const tone = entry.status === 'eligible' ? 'success' : entry.status === 'invalid' ? 'danger' : 'neutral';
+                      const tone =
+                        entry.status === 'eligible'
+                          ? 'success'
+                          : entry.status === 'invalid'
+                            ? 'danger'
+                            : entry.status === 'unchecked'
+                              ? 'warning'
+                              : 'neutral';
                       const text =
                         entry.status === 'eligible'
                           ? bulkMode === 'verify'
@@ -746,7 +783,9 @@ export const PayeeManagement = () => {
                               ? 'Duplicate in this list'
                               : entry.status === 'already-verified'
                                 ? 'Already verified — skipped'
-                                : 'Not currently verified — skipped';
+                                : entry.status === 'unchecked'
+                                  ? 'Couldn’t check — not sent'
+                                  : 'Not currently verified — skipped';
                       return (
                         <li key={entry.address}>
                           <code className="numeric">{entry.address}</code>

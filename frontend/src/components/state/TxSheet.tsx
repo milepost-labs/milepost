@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { NETWORK } from '../../config/network';
 import { useBalances } from '../../hooks/useBalances';
 import type { TransactionState } from '../../hooks/useTransaction';
+import { txFailed } from '../../hooks/useTransaction';
 import { checkXlmForFee, formatNetworkFee, insufficientXlmWarning } from '../../lib/txFee';
 import type { ReceiptRow } from '../ui';
 import { Button, Modal, Notice } from '../ui';
@@ -76,7 +77,7 @@ export function TxSheet<T>({
     onClose();
   };
   const done = tx.phase === 'success';
-  const failed = !done && tx.error !== null && !tx.busy;
+  const failed = txFailed(tx);
   const confirming = tx.phase === 'confirming';
   const balanceCheck = checkXlmForFee(effectiveXlm, tx.estimatedFee);
 

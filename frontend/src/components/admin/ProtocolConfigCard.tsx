@@ -115,8 +115,9 @@ function ProtocolConfigEditor({ config, onChanged }: { config: Config; onChanged
     e.preventDefault();
     setFeeError(null);
 
-    const bps = Number(feeInput);
-    if (feeInput.trim() === '' || !Number.isInteger(bps) || bps < 0) {
+    const trimmed = feeInput.trim();
+    const bps = Number(trimmed);
+    if (!/^\d+$/.test(trimmed) || !Number.isSafeInteger(bps)) {
       setFeeError('Enter a whole number of basis points, 0 or greater.');
       return;
     }

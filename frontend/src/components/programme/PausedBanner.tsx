@@ -1,4 +1,4 @@
-import { useContractRead, type useProgramme } from '../../hooks';
+import { useProgrammePaused, type useProgramme } from '../../hooks';
 import { Notice } from '../ui';
 import './PausedBanner.css';
 
@@ -11,20 +11,16 @@ import './PausedBanner.css';
  */
 export function PausedBanner({
   client,
-  programmeId,
   version = 0,
 }: {
   client: ReturnType<typeof useProgramme>['client'];
-  programmeId: string;
+  programmeId?: string;
   /** Change it to re-read, e.g. after the creator pauses or resumes. */
   version?: number;
 }) {
-  const paused = useContractRead(() => client.is_paused(), [client, version], {
-    contract: 'program',
-    cacheKey: `${programmeId}:is_paused:${version}`,
-  });
+  const { paused } = useProgrammePaused(client, version);
 
-  if (!paused.data) return null;
+  if (!paused) return null;
 
   return (
     <Notice tone="warn" role="status" className="paused-banner">

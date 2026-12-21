@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Award } from '@milepost/program';
 import type { RecipientAwardFixture } from '../../fixtures/recipientFixtures';
 import { useAnnouncer } from '../../context/useAnnouncer';
 import { useSoroban } from '../../context/useSoroban';
 import { useWallet } from '../../context/useWallet';
-import { useTransaction } from '../../hooks/useTransaction';
-import { RELEASE_BATCH_ERRORS, type Explained } from '../../lib/errors';
+import { txFailed, useTransaction } from '../../hooks/useTransaction';
+import { useProgrammePaused } from '../../hooks/useProgrammePaused';
+import { RELEASE_BATCH_ERRORS, isFailure, type Explained } from '../../lib/errors';
 import { formatIn } from '../../lib/funding';
 import { receiptOf } from '../../lib/fundingTx';
 import { shortId } from '../../lib/programmeView';
@@ -13,13 +14,15 @@ import {
   checkBatch,
   describeRefusedProof,
   findRefusedProof,
+  MAX_RELEASE_BATCH,
+  normaliseProofId,
   parseProofList,
   proofIdToBuffer,
 } from '../../lib/releaseBatch';
 import { restoreFromAssembled } from '../../lib/restore';
 import type { ReleaseReply } from '../../lib/verifyLinks';
 import { TxSheet } from '../state/TxSheet';
-import { Button, CopyButton, Field, Modal, Notice, TextArea, TxExplorerLink } from '../ui';
+import { Button, CopyButton, DisabledReason, Field, Modal, Notice, TxExplorerLink } from '../ui';
 import './AwardCard.css';
 
 interface BatchReleased {
@@ -48,11 +51,11 @@ export interface ReleaseBatchSheetProps {
 const PROOF_REFUSED = [21, 22];
 
 /**
- * Releasing several tranches in one transaction. The ids go in one per line or
- * pasted together, all from one verifier, capped at the tranches left; the
- * contract verifies each exactly as a single release does and refuses the whole
- * batch if one is bad. The simulation runs before anything is signed, so a
- * refused proof is named before it can cost a signature.
+ * Releasing several tranches in one transaction. Each id has its own labelled
+ * field, all from one verifier, capped at the tranches left; the contract
+ * verifies each exactly as a single release does and refuses the whole batch
+ * if one is bad. The simulation runs before anything is signed, so a refused
+ * proof is named before it can cost a signature.
  */
 export function ReleaseBatchSheet({
   open,
@@ -66,7 +69,7 @@ export function ReleaseBatchSheet({
   const announce = useAnnouncer();
   const { address } = useWallet();
   const { programmeAt, attest } = useSoroban();
-  const [idsText, setIdsText] = useState(reply?.attestation ?? '');
+  const [proofInputs, setProofInputs] = useState(() => [reply?.attestation ?? '', '']);
   const [attesterInput, setAttesterInput] = useState(reply?.attester ?? '');
   const [started, setStarted] = useState(false);
   // Which proof the contract refused, once it has been worked out.
@@ -105,12 +108,25 @@ export function ReleaseBatchSheet({
     },
   });
 
-  const list = parseProofList(idsText);
+  const list = parseProofList(proofInputs.join('\n'));
   const check = checkBatch(list, tranchesLeft);
+  const proofLimit = Math.min(tranchesLeft, MAX_RELEASE_BATCH);
+  const proofErrors = proofInputs.map((value, index) => {
+    const trimmed = value.trim();
+    if (!trimmed) return '';
+    const id = normaliseProofId(trimmed);
+    if (!id) return 'Enter one 64-character hexadecimal attestation id.';
+    if (list.duplicates.includes(id)) return 'This proof is already listed in another row.';
+    if (index >= proofLimit) return `Only ${proofLimit} proofs can be released at once.`;
+    return '';
+  });
+  const proofInputsValid = proofErrors.every((error) => !error);
   const attester = attesterInput.trim();
   const attesterOk = /^G[A-Z2-7]{55}$/.test(attester);
   const attesterError = attester.length > 0 && !attesterOk ? 'Enter a valid Stellar address (starts with G).' : '';
-  const canContinue = check.ready && attesterOk;
+  // Paused stops `release_batch` (`Paused`, 39): say so before anything is signed.
+  const pausedState = useProgrammePaused(programmeAt(award.programmeId));
+  const canContinue = check.ready && proofInputsValid && attesterOk && !pausedState.paused;
 
   const prepare = () => {
     const uids = check.uids;
@@ -161,20 +177,26 @@ export function ReleaseBatchSheet({
   };
 
   // The contract names no proof, so say what it did say, plus which one we found.
-  const shownError: Explained | null =
-    tx.error && tx.error.code !== undefined && PROOF_REFUSED.includes(tx.error.code)
-      ? {
-          ...tx.error,
-          action: refusal ?? 'One bad proof stops all of them, so none were released.',
-        }
-      : tx.error;
+  const shownError: Explained | null = useMemo(
+    () =>
+      tx.error && tx.error.code !== undefined && PROOF_REFUSED.includes(tx.error.code)
+        ? {
+            ...tx.error,
+            action: refusal ?? 'One bad proof stops all of them, so none were released.',
+          }
+        : tx.error,
+    [tx.error, refusal],
+  );
 
+  // The same rule TxSheet shows the failure by, so a write that ends idle
+  // with an error is announced too (#843). A declined signature is a choice,
+  // announced quietly; a real failure interrupts (as in PartialRefundSheet).
+  const failed = txFailed(tx);
   useEffect(() => {
-    if (tx.phase === 'error' && shownError) {
-      announce(`Tranches not released. ${shownError.message} ${shownError.action ?? ''}`.trim(), 'alert');
+    if (failed && shownError) {
+      announce(`Tranches not released. ${shownError.message} ${shownError.action ?? ''}`.trim(), isFailure(shownError) ? 'alert' : 'status');
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [announce, tx.phase, tx.error, refusal]);
+  }, [announce, failed, shownError]);
 
   const close = () => {
     if (tx.busy) return;
@@ -196,20 +218,55 @@ export function ReleaseBatchSheet({
             {reply
               ? 'The first id and the attester are filled in from your verifier’s reply link. '
               : ''}
-            Add one attestation id per line, all signed by the same verifier. You have{' '}
+            Add one attestation id per field, all signed by the same verifier. You have{' '}
             {tranchesLeft} {tranchesLeft === 1 ? 'tranche' : 'tranches'} left, so at most {tranchesLeft} ids.
           </p>
-          <TextArea
-            label="Attestation ids (hex)"
-            rows={6}
-            value={idsText}
-            onChange={(event) => setIdsText(event.target.value)}
-            placeholder={'One 64-character id per line, e.g.\n3f1a…\n9c2d…'}
-            hint={`${list.uids.length} of ${tranchesLeft} tranches`}
-            error={check.error ?? ''}
-            autoComplete="off"
-            spellCheck={false}
-          />
+          <div className="award-card__proof-list">
+            {proofInputs.map((value, index) => (
+              <div className="award-card__proof-row" key={index}>
+                <Field
+                  label={`Attestation id ${index + 1}`}
+                  value={value}
+                  onChange={(event) =>
+                    setProofInputs((current) =>
+                      current.map((proof, proofIndex) => (proofIndex === index ? event.target.value : proof)),
+                    )
+                  }
+                  placeholder="64-character hexadecimal id"
+                  hint={index === 0 && reply ? 'Filled in from your verifier’s reply link.' : undefined}
+                  error={proofErrors[index]}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                {proofInputs.length > 2 && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    aria-label={`Remove attestation id ${index + 1}`}
+                    onClick={() => setProofInputs((current) => current.filter((_, proofIndex) => proofIndex !== index))}
+                  >
+                    Remove
+                  </Button>
+                )}
+              </div>
+            ))}
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={proofInputs.length >= proofLimit}
+              onClick={() => setProofInputs((current) => [...current, ''])}
+            >
+              Add attestation id
+            </Button>
+            <p className="award-card__release-intro">
+              {list.uids.length} of {tranchesLeft} tranches. At least two ids are needed for a batch.
+            </p>
+            {check.error && (
+              <p className="ui-field__message ui-field__message--error" role="status">
+                {check.error}
+              </p>
+            )}
+          </div>
           <Field
             label="Attester address"
             placeholder="G…"
@@ -219,9 +276,15 @@ export function ReleaseBatchSheet({
             autoComplete="off"
             spellCheck={false}
           />
-          <Button fullWidth disabled={!canContinue} onClick={start}>
+          <Button
+            fullWidth
+            disabled={!canContinue}
+            aria-describedby={pausedState.reason ? 'batch-paused-why' : undefined}
+            onClick={start}
+          >
             Continue
           </Button>
+          {pausedState.reason && <DisabledReason id="batch-paused-why">{pausedState.reason}</DisabledReason>}
         </div>
       </Modal>
     );
