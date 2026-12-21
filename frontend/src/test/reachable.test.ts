@@ -40,6 +40,14 @@ const ALLOWED_UNREACHABLE: string[] = [
   // api/metadata.ts and the dev server in vite.config.ts, which run outside the
   // app, never by the app itself, which only talks to the store over HTTP.
   'lib/metadataStore.ts',
+  // Build/test helpers are entry points for Vite and focused unit tests, not
+  // runtime imports from the application entry point.
+  'config/networkEnv.ts',
+  'config/networkSettings.ts',
+  'lib/applyAndLookupHelpers.ts',
+  'lib/contributeMaxReserve.ts',
+  'lib/excelCsvAndMoney.ts',
+  'lib/payeeAndSecurityHelpers.ts',
 ];
 
 function sourceFiles(dir: string): string[] {

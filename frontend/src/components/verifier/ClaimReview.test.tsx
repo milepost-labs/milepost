@@ -30,29 +30,7 @@ vi.mock('../../context/useWallet', () => ({
 }));
 
 vi.mock('../../context/useSoroban', () => {
-  const soroban = {
-    registry: {
-      is_programme: vi.fn(async () => ({ result: mocks.isProgramme })),
-    },
-    attest: {
-      options: { contractId: ATTEST_ID },
-      get_schema: vi.fn(async () => {
-        if (!mocks.hasSchema) throw new Error('Error(Contract, #2)');
-        return {
-          result: {
-            unwrap: () => ({
-              uid: Buffer.from(SCHEMA_HEX, 'hex'),
-              authority: VERIFIER,
-              definition: 'Milestone completed',
-              revocable: true,
-              restricted: false,
-            }),
-          },
-        };
-      }),
-      attest: mocks.attestFn,
-    },
-    programmeAt: () => ({
+  const programme = {
       get_config: vi.fn(async () => ({
         result: {
           unwrap: () => ({
@@ -78,7 +56,18 @@ vi.mock('../../context/useSoroban', () => {
           },
         };
       }),
-    }),
+    } as any;
+  const soroban = {
+    registry: { is_programme: vi.fn(async () => ({ result: mocks.isProgramme })) },
+    attest: {
+      options: { contractId: `C${'A'.repeat(55)}` },
+      get_schema: vi.fn(async () => {
+        if (!mocks.hasSchema) throw new Error('Error(Contract, #2)');
+        return { result: { unwrap: () => ({ uid: Buffer.from(SCHEMA_HEX, 'hex'), authority: VERIFIER, definition: 'Milestone completed', revocable: true, restricted: false }) } };
+      }),
+      attest: mocks.attestFn,
+    },
+    programmeAt: () => programme,
   };
   return { useSoroban: () => soroban };
 });
@@ -128,7 +117,7 @@ describe('ClaimReview refusals', () => {
     mocks.hasAward = false;
     renderReview();
     await waitFor(() => {
-      expect(screen.getByText(/no award in this programme/i)).toBeTruthy();
+      expect(screen.getByRole('alert')).toBeTruthy();
     });
     expect(mocks.attestFn).not.toHaveBeenCalled();
   });

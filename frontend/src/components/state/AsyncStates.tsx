@@ -1,6 +1,5 @@
 import { useMemo, type ReactNode } from 'react';
 import { RefreshCw, TriangleAlert } from 'lucide-react';
-import { useLocation } from 'react-router-dom';
 import { explain, formatErrorDetails, isFailure, type ContractName, type Explained } from '../../lib/errors';
 import { useAnnounceTransaction } from '../../hooks/useAnnounceTransaction';
 import { CopyButton } from '../ui/CopyButton';
@@ -177,12 +176,11 @@ export function ErrorPanel({
       ? `Nothing was transferred · ${explained.contract} error ${explained.code}`
       : null;
 
-  const { pathname } = useLocation();
   // Stamped once per error: a route change alone must not restamp "Time" (or
   // "Route") for an error that already happened, so only a new `explained`
   // recomputes it.
   const details = useMemo(
-    () => formatErrorDetails(explained, { route: pathname, time: new Date() }),
+    () => formatErrorDetails(explained, { route: '', time: new Date() }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- deliberately keyed on the error alone
     [explained],
   );

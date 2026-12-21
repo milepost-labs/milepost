@@ -4,10 +4,10 @@ import { MoneyRow } from './MoneyRow';
 import type { FixtureChainRead } from '../../fixtures/programmes';
 
 const chain: FixtureChainRead = {
-  contributed: '100_0000000',
+  contributed: '1000000000',
   fee: '0',
-  awarded: '60_0000000',
-  released: '40_0000000',
+  awarded: '600000000',
+  released: '400000000',
   refundable: '0',
 } as unknown as FixtureChainRead;
 
