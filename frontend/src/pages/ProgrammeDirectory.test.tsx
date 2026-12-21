@@ -107,6 +107,13 @@ describe('ProgrammeDirectory', () => {
     }, { timeout: 5000 });
   });
 
+  it('titles the browser tab', async () => {
+    renderDirectory();
+    await findCardLinks();
+
+    expect(document.title).toBe('Programmes · Milepost');
+  });
+
   it('filters cards by search text', async () => {
     renderDirectory();
     await findCardLinks();

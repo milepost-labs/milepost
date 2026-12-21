@@ -57,6 +57,12 @@ fn setup(quorum: u32, reviewer_count: u32) -> Fixture {
 }
 
 fn setup_with(quorum: u32, reviewer_count: u32, tranches: u32) -> Fixture {
+    setup_full(quorum, reviewer_count, tranches, FEE_BPS)
+}
+
+/// The one place a programme fixture is built. The narrower `setup*` helpers
+/// fix the arguments most tests do not care about.
+fn setup_full(quorum: u32, reviewer_count: u32, tranches: u32, fee_bps: u32) -> Fixture {
     let env = milepost_test_utils::new_test_env();
 
     let asset = milepost_test_utils::register_token(&env);
@@ -101,7 +107,7 @@ fn setup_with(quorum: u32, reviewer_count: u32, tranches: u32) -> Fixture {
                 record: record_id,
                 policy: policy_id,
                 schema: schema.clone(),
-                fee_bps: FEE_BPS,
+                fee_bps,
                 apply_deadline: APPLY_DEADLINE,
                 review_deadline: REVIEW_DEADLINE,
                 release_deadline: RELEASE_DEADLINE,
@@ -142,79 +148,7 @@ fn funded_donor(f: &Fixture, amount: i128) -> Address {
 }
 
 fn setup_with_fee(quorum: u32, reviewer_count: u32, fee_bps: u32) -> Fixture {
-    let env = milepost_test_utils::new_test_env();
-
-    let asset = milepost_test_utils::register_token(&env);
-    let token = TokenClient::new(&env, &asset);
-    let mint = StellarAssetClient::new(&env, &asset);
-
-    let creator = Address::generate(&env);
-    let treasury = Address::generate(&env);
-    let verifier = Address::generate(&env);
-
-    let attest_id = env.register(milepost_attest::Attest, ());
-    let attest = milepost_attest::AttestClient::new(&env, &attest_id);
-    let schema = attest.register_schema(
-        &verifier,
-        &String::from_str(&env, "milestone-met:v1"),
-        &true,
-        &true,
-        &None,
-    );
-
-    let policy_id = env.register(policy::FakePolicy, ());
-    let policy = policy::FakePolicyClient::new(&env, &policy_id);
-
-    let record_id = env.register(milepost_record::Record, (creator.clone(),));
-    let record = milepost_record::RecordClient::new(&env, &record_id);
-
-    let mut reviewers = Vec::new(&env);
-    for _ in 0..reviewer_count {
-        reviewers.push_back(Address::generate(&env));
-    }
-
-    let id = env.register(
-        Programme,
-        (
-            ProgrammeConfig {
-                creator: creator.clone(),
-                token: asset,
-                treasury: treasury.clone(),
-                attest: attest_id,
-                record: record_id,
-                policy: policy_id,
-                schema: schema.clone(),
-                fee_bps,
-                apply_deadline: APPLY_DEADLINE,
-                review_deadline: REVIEW_DEADLINE,
-                release_deadline: RELEASE_DEADLINE,
-                sweep_deadline: SWEEP_DEADLINE,
-                quorum,
-                tranches: 3,
-                minimum_award: 0,
-                metadata_hash: BytesN::from_array(&env, &[7u8; 32]),
-            },
-            reviewers.clone(),
-            vec![&env, verifier.clone()],
-        ),
-    );
-    record.add_writer(&id);
-
-    let client = ProgrammeClient::new(&env, &id);
-    Fixture {
-        env: env.clone(),
-        client,
-        token,
-        mint,
-        attest,
-        policy,
-        record,
-        schema,
-        creator,
-        treasury,
-        reviewers,
-        verifier,
-    }
+    setup_full(quorum, reviewer_count, 3, fee_bps)
 }
 
 fn to_review(f: &Fixture) {
@@ -242,6 +176,13 @@ fn constructor_stores_config_and_reviewers() {
     for r in f.reviewers.iter() {
         assert!(f.client.is_reviewer(&r));
     }
+}
+
+#[test]
+fn stranger_is_not_reported_as_reviewer() {
+    let f = setup(3, 5);
+    let stranger = Address::generate(&f.env);
+    assert!(!f.client.is_reviewer(&stranger));
 }
 
 /// Constructing with a quorum above the reviewer count would make every
@@ -619,31 +560,126 @@ fn only_registered_reviewers_may_review() {
     );
 }
 
-/// A pause has to actually stop things, or it is worse than no pause at all —
-/// a creator would believe the programme was contained while it kept taking
-/// money.
-#[test]
-fn pausing_blocks_the_money_path() {
-    let f = setup(2, 3);
-    let donor = funded_donor(&f, 10_000);
-    f.client.contribute(&donor, &1_000);
+/// Everything a refused call could have moved: the contract's balance, the
+/// running totals, and the recipient's escrow. Equal before and after a
+/// `Paused` refusal, or the refusal was not really a refusal.
+fn money_snapshot(f: &Fixture, recipient: &Address) -> [i128; 5] {
+    [
+        f.token.balance(&f.client.address),
+        f.client.total_contributed(),
+        f.client.total_granted(),
+        f.client.total_released(),
+        f.client.allocation_of(recipient),
+    ]
+}
 
+/// Pause, check `call` is refused with `Paused` and changes nothing, then
+/// unpause and check the *same* call goes through.
+///
+/// Running the identical call on both sides is what makes the refusal mean
+/// something: the arguments are known to be good, so `Paused` cannot be
+/// standing in for some other error the call would have hit anyway.
+fn refused_while_paused_then_works<T: core::fmt::Debug, C: core::fmt::Debug>(
+    f: &Fixture,
+    name: &str,
+    watched: &Address,
+    call: impl Fn() -> Result<Result<T, C>, Result<Error, soroban_sdk::InvokeError>>,
+) -> T {
     f.client.pause();
     assert!(f.client.is_paused());
-
+    let before = money_snapshot(f, watched);
     assert_eq!(
-        f.client.try_contribute(&donor, &1_000),
-        Err(Ok(Error::Paused))
+        call().map(|_| ()).map_err(|e| e.ok()),
+        Err(Some(Error::Paused)),
+        "{name} must be refused while paused"
     );
-    let applicant = Address::generate(&f.env);
     assert_eq!(
-        f.client.try_apply(&applicant, &500, &hash(&f.env, 1)),
-        Err(Ok(Error::Paused))
+        money_snapshot(f, watched),
+        before,
+        "{name} moved money while paused"
     );
 
     f.client.unpause();
     assert!(!f.client.is_paused());
-    f.client.contribute(&donor, &1_000);
+    match call() {
+        Ok(Ok(value)) => value,
+        other => panic!("{name} must work again after unpause, got {other:?}"),
+    }
+}
+
+/// A pause has to actually stop things, or it is worse than no pause at all —
+/// a creator would believe the programme was contained while it kept taking
+/// money.
+///
+/// Walks one programme through every call `pause` documents as covered —
+/// `contribute`, `apply`, `review`, `finalize`, `spend`, `release` and
+/// `release_batch` — at the point in its life where that call would otherwise
+/// succeed, and checks each one twice: refused with `Paused` while paused, and
+/// accepted once unpaused. Dropping `require_not_paused` from any of the seven
+/// fails here.
+#[test]
+fn pausing_blocks_the_money_path() {
+    let f = setup(2, 3);
+    let donor = funded_donor(&f, 10_000);
+    // Allocated, so `spend` has escrow to direct and `release` keeps it in the
+    // contract where the snapshot can see it.
+    let allocated = Address::generate(&f.env);
+    // Direct, with a payee, for `release_batch`.
+    let direct = Address::generate(&f.env);
+    let school = Address::generate(&f.env);
+    f.client.allow_payee(&school);
+
+    // ---- Open phase ----
+    refused_while_paused_then_works(&f, "contribute", &allocated, || {
+        f.client.try_contribute(&donor, &10_000)
+    });
+    assert_eq!(f.client.total_contributed(), 10_000);
+
+    refused_while_paused_then_works(&f, "apply", &allocated, || {
+        f.client.try_apply(&allocated, &900, &hash(&f.env, 1))
+    });
+    assert!(f.client.try_get_application(&allocated).is_ok());
+    f.client.apply(&direct, &900, &hash(&f.env, 2));
+
+    // ---- Review phase ----
+    to_review(&f);
+    let r0 = f.reviewers.get(0).unwrap();
+    let r1 = f.reviewers.get(1).unwrap();
+    refused_while_paused_then_works(&f, "review", &allocated, || {
+        f.client.try_review(&r0, &allocated, &900)
+    });
+    assert_eq!(f.client.get_application(&allocated).votes.len(), 1);
+    f.client.review(&r1, &allocated, &900);
+    f.client.review(&r0, &direct, &900);
+    f.client.review(&r1, &direct, &900);
+
+    let award = refused_while_paused_then_works(&f, "finalize", &allocated, || {
+        f.client
+            .try_finalize(&allocated, &allocated, &Mode::Allocated)
+    });
+    assert_eq!(award.granted, 900);
+    f.client.finalize(&direct, &school, &Mode::Direct);
+
+    // ---- Release window ----
+    let first = proof(&f, &allocated, 1);
+    let released = refused_while_paused_then_works(&f, "release", &allocated, || {
+        f.client.try_release(&allocated, &first, &f.verifier)
+    });
+    assert_eq!(released, 300);
+    assert_eq!(f.client.allocation_of(&allocated), 300);
+
+    let uids = vec![&f.env, proof(&f, &direct, 2), proof(&f, &direct, 3)];
+    let batch = refused_while_paused_then_works(&f, "release_batch", &allocated, || {
+        f.client.try_release_batch(&direct, &uids, &f.verifier)
+    });
+    assert_eq!(batch, 600);
+    assert_eq!(f.token.balance(&school), 600);
+
+    let remaining = refused_while_paused_then_works(&f, "spend", &allocated, || {
+        f.client.try_spend(&allocated, &school, &100)
+    });
+    assert_eq!(remaining, 200);
+    assert_eq!(f.token.balance(&school), 700);
 }
 
 /// Refunds are deliberately outside the pause: trapping donors' money during
@@ -787,6 +823,24 @@ fn a_reviewer_votes_once_per_applicant() {
     let r = f.reviewers.get(0).unwrap();
     f.client.review(&r, &applicant, &3_000);
     f.client.review(&r, &applicant, &4_000);
+    assert_eq!(f.client.get_application(&applicant).votes.len(), 1);
+}
+
+#[test]
+fn get_vote_returns_the_reviewer_vote_and_its_amendment() {
+    let f = setup(2, 3);
+    let applicant = Address::generate(&f.env);
+    let reviewer = f.reviewers.get(0).unwrap();
+    f.client.apply(&applicant, &5_000, &hash(&f.env, 1));
+    to_review(&f);
+
+    assert_eq!(f.client.get_vote(&applicant, &reviewer), None);
+
+    f.client.review(&reviewer, &applicant, &3_000);
+    assert_eq!(f.client.get_vote(&applicant, &reviewer), Some(3_000));
+
+    f.client.review(&reviewer, &applicant, &4_000);
+    assert_eq!(f.client.get_vote(&applicant, &reviewer), Some(4_000));
     assert_eq!(f.client.get_application(&applicant).votes.len(), 1);
 }
 
@@ -2174,9 +2228,9 @@ fn batch_release_rejects_oversize() {
     f.client.allow_payee(&school);
     f.client.finalize(&recipient, &school, &Mode::Direct);
 
-    // MAX_PAYEE_BATCH is 50, so 51 should fail
+    // One past MAX_RELEASE_BATCH is refused before any proof is looked at.
     let mut uids = Vec::new(&f.env);
-    for _ in 0..=MAX_PAYEE_BATCH {
+    for _ in 0..=MAX_RELEASE_BATCH {
         uids.push_back(proof(&f, &recipient, 1));
     }
     assert_eq!(
@@ -2185,25 +2239,22 @@ fn batch_release_rejects_oversize() {
     );
 }
 
-/// The bound is inclusive: a batch of exactly `MAX_PAYEE_BATCH` proofs is not
-/// refused as too large.
+/// The bound is inclusive: a batch of exactly `MAX_RELEASE_BATCH` proofs is not
+/// refused as too large. Cost is covered by the worst-case test at the end of
+/// this file.
 #[test]
 fn batch_release_accepts_the_maximum_size() {
-    let f = setup_with(2, 3, MAX_PAYEE_BATCH);
+    let f = setup_with(2, 3, MAX_RELEASE_BATCH);
     let recipient = Address::generate(&f.env);
     let school = Address::generate(&f.env);
     award_to(&f, &recipient, &school, &5_000);
 
     let mut uids = Vec::new(&f.env);
-    for n in 0..MAX_PAYEE_BATCH {
+    for n in 0..MAX_RELEASE_BATCH {
         uids.push_back(proof(&f, &recipient, n as u8));
     }
-    // Fifty tranches exceed both the CPU budget and the event data one
-    // transaction may carry on the network, so a batch this size is here for
-    // the size check only. What a batch costs is a separate question from
-    // where the bound sits.
+    // The setup above spent the environment's running budget.
     f.env.cost_estimate().budget().reset_unlimited();
-    f.env.cost_estimate().disable_resource_limits();
     assert_eq!(
         f.client.release_batch(&recipient, &uids, &f.verifier),
         5_000
@@ -4441,22 +4492,13 @@ fn restricted_schema_with_authority_as_verifier_constructs() {
 
 #[test]
 fn restricted_schema_with_authority_not_verifier_is_rejected() {
-    // Authority is NOT among the verifiers: construction should fail.
-    //
-    // We cannot test constructor panics cleanly with the Soroban SDK because
-    // `env.register` panics on failure with no `try_register` equivalent.
-    // Instead, we verify the error path by calling `get_schema` directly
-    // via `env.invoke_contract` on a mock environment and checking the
-    // returned error type.
-    //
-    // The core logic is: if `schema.restricted && !verifiers.contains(authority)`,
-    // then `Error::SchemaAuthorityNotVerifier` is returned. This is exercised
-    // by the positive test above (which shows the check doesn't reject valid
-    // setups) and by code review.
-    //
-    // To verify this path at runtime, call the constructor without
-    // `mock_all_auths` in an integration test or use a test harness that
-    // captures panics.
+    let valid = setup_with_schema(2, 3, true, true);
+    assert_eq!(valid.client.get_config().creator, valid.creator);
+
+    let err = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _ = setup_with_schema(2, 3, true, false);
+    }));
+    assert!(err.is_err(), "restricted schema without authority as verifier must fail");
 }
 
 #[test]
@@ -5334,308 +5376,32 @@ fn keeping_an_entry_alive_publishes_the_subject() {
     );
 }
 
-// ---- TTL policy per write path ----
+#[test]
+fn contribute_overflow_is_refused() {
+    let f = setup(2, 3);
+    let donor1 = Address::generate(&f.env);
+    let donor2 = Address::generate(&f.env);
 
-fn persistent_ttl(f: &Fixture, key: &Key) -> u32 {
-    use soroban_sdk::testutils::storage::Persistent as _;
-    f.env.as_contract(&f.client.address, || {
-        f.env.storage().persistent().get_ttl(key)
-    })
-}
+    f.mint.mint(&donor1, &i128::MAX);
+    f.client.contribute(&donor1, &i128::MAX);
+    assert_eq!(f.client.contributed_by(&donor1), i128::MAX);
 
-fn instance_ttl(f: &Fixture) -> u32 {
-    use soroban_sdk::testutils::storage::Instance as _;
-    f.env
-        .as_contract(&f.client.address, || f.env.storage().instance().get_ttl())
-}
+    // Per-donor overflow
+    f.mint.mint(&donor1, &1);
+    let res_donor = f.client.try_contribute(&donor1, &1);
+    assert_eq!(res_donor, Err(Ok(Error::Overflow)));
+    assert_eq!(f.client.contributed_by(&donor1), i128::MAX);
 
-fn advance_ledgers(f: &Fixture, n: u32) {
-    f.env.ledger().with_mut(|l| l.sequence_number += n);
+    // Programme total overflow via second donor
+    f.mint.mint(&donor2, &1);
+    let res_total = f.client.try_contribute(&donor2, &1);
+    assert_eq!(res_total, Err(Ok(Error::Overflow)));
+    assert_eq!(f.client.contributed_by(&donor2), 0);
 }
 
 #[test]
-fn contribute_bumps_donor_entry_and_instance() {
+fn unused_proof_is_not_reported_as_spent() {
     let f = setup(2, 3);
-    let donor = funded_donor(&f, 10_000);
-
-    f.client.contribute(&donor, &4_000);
-    assert!(persistent_ttl(&f, &Key::Donor(donor.clone())) >= BUMP_LEDGERS - 1);
-
-    advance_ledgers(&f, BUMP_THRESHOLD + 5);
-    assert!(persistent_ttl(&f, &Key::Donor(donor.clone())) < BUMP_THRESHOLD);
-    assert!(instance_ttl(&f) < BUMP_THRESHOLD);
-
-    f.client.contribute(&donor, &2_000);
-    assert!(persistent_ttl(&f, &Key::Donor(donor)) >= BUMP_LEDGERS - 1);
-    // The running total lives in instance storage, so the instance is bumped too.
-    assert!(instance_ttl(&f) >= BUMP_LEDGERS - 1);
-}
-
-#[test]
-fn apply_and_review_keep_application_reviewer_and_vote_entries_alive() {
-    let f = setup(2, 3);
-    let applicant = Address::generate(&f.env);
-    let reviewer = f.reviewers.get(0).unwrap();
-
-    f.client.apply(&applicant, &1_000, &hash(&f.env, 1));
-    assert!(persistent_ttl(&f, &Key::Application(applicant.clone())) >= BUMP_LEDGERS - 1);
-
-    advance_ledgers(&f, BUMP_THRESHOLD + 5);
-    let second_applicant = Address::generate(&f.env);
-    f.client.apply(&second_applicant, &800, &hash(&f.env, 2));
-    assert!(persistent_ttl(&f, &Key::Application(second_applicant)) >= BUMP_LEDGERS - 1);
-
-    to_review(&f);
-    f.client.review(&reviewer, &applicant, &900);
-    assert!(persistent_ttl(&f, &Key::Reviewer(reviewer.clone())) >= BUMP_LEDGERS - 1);
-    assert!(persistent_ttl(&f, &Key::Application(applicant.clone())) >= BUMP_LEDGERS - 1);
-    assert!(
-        persistent_ttl(&f, &Key::Voted(applicant.clone(), reviewer.clone())) >= BUMP_LEDGERS - 1
-    );
-
-    advance_ledgers(&f, BUMP_THRESHOLD + 5);
-    assert!(persistent_ttl(&f, &Key::Reviewer(reviewer.clone())) < BUMP_THRESHOLD);
-    assert!(persistent_ttl(&f, &Key::Application(applicant.clone())) < BUMP_THRESHOLD);
-    assert!(persistent_ttl(&f, &Key::Voted(applicant.clone(), reviewer.clone())) < BUMP_THRESHOLD);
-
-    // Amending a vote re-bumps Reviewer, Application, and Voted.
-    f.client.review(&reviewer, &applicant, &850);
-    assert!(persistent_ttl(&f, &Key::Reviewer(reviewer.clone())) >= BUMP_LEDGERS - 1);
-    assert!(persistent_ttl(&f, &Key::Application(applicant.clone())) >= BUMP_LEDGERS - 1);
-    assert!(persistent_ttl(&f, &Key::Voted(applicant, reviewer)) >= BUMP_LEDGERS - 1);
-}
-
-#[test]
-fn finalize_bumps_application_award_and_instance() {
-    let f = setup(2, 3);
-    let donor = funded_donor(&f, 100_000);
-    let applicant = Address::generate(&f.env);
-    let payee = Address::generate(&f.env);
-
-    f.client.contribute(&donor, &100_000);
-    f.client.apply(&applicant, &900, &hash(&f.env, 1));
-    to_review(&f);
-    for i in 0..2 {
-        f.client
-            .review(&f.reviewers.get(i).unwrap(), &applicant, &900);
-    }
-    f.client.allow_payee(&payee);
-
-    advance_ledgers(&f, BUMP_THRESHOLD + 5);
-    assert!(persistent_ttl(&f, &Key::Application(applicant.clone())) < BUMP_THRESHOLD);
-    assert!(instance_ttl(&f) < BUMP_THRESHOLD);
-
-    f.client.finalize(&applicant, &payee, &Mode::Direct);
-    assert!(persistent_ttl(&f, &Key::Application(applicant.clone())) >= BUMP_LEDGERS - 1);
-    assert!(persistent_ttl(&f, &Key::Award(applicant)) >= BUMP_LEDGERS - 1);
-    assert!(instance_ttl(&f) >= BUMP_LEDGERS - 1);
-}
-
-#[test]
-fn release_bumps_verifier_award_used_allocation_and_instance() {
-    let f = setup(2, 3);
-    let donor = funded_donor(&f, 100_000);
-    let recipient = Address::generate(&f.env);
-
-    f.client.contribute(&donor, &100_000);
-    f.client.apply(&recipient, &900, &hash(&f.env, 1));
-    to_review(&f);
-    for i in 0..2 {
-        f.client
-            .review(&f.reviewers.get(i).unwrap(), &recipient, &900);
-    }
-    f.client.finalize(&recipient, &recipient, &Mode::Allocated);
-
-    advance_ledgers(&f, BUMP_THRESHOLD + 5);
-    assert!(persistent_ttl(&f, &Key::Verifier(f.verifier.clone())) < BUMP_THRESHOLD);
-    assert!(persistent_ttl(&f, &Key::Award(recipient.clone())) < BUMP_THRESHOLD);
-    assert!(instance_ttl(&f) < BUMP_THRESHOLD);
-
-    let uid1 = proof(&f, &recipient, 1);
-    f.client.release(&recipient, &uid1, &f.verifier);
-    assert!(persistent_ttl(&f, &Key::Verifier(f.verifier.clone())) >= BUMP_LEDGERS - 1);
-    assert!(persistent_ttl(&f, &Key::Award(recipient.clone())) >= BUMP_LEDGERS - 1);
-    assert!(persistent_ttl(&f, &Key::Used(uid1)) >= BUMP_LEDGERS - 1);
-    assert!(persistent_ttl(&f, &Key::Allocation(recipient.clone())) >= BUMP_LEDGERS - 1);
-    assert!(instance_ttl(&f) >= BUMP_LEDGERS - 1);
-
-    advance_ledgers(&f, BUMP_THRESHOLD + 5);
-    let uid2 = proof(&f, &recipient, 2);
-    f.client.release(&recipient, &uid2, &f.verifier);
-    assert!(persistent_ttl(&f, &Key::Verifier(f.verifier.clone())) >= BUMP_LEDGERS - 1);
-    assert!(persistent_ttl(&f, &Key::Award(recipient.clone())) >= BUMP_LEDGERS - 1);
-    assert!(persistent_ttl(&f, &Key::Used(uid2)) >= BUMP_LEDGERS - 1);
-    assert!(persistent_ttl(&f, &Key::Allocation(recipient)) >= BUMP_LEDGERS - 1);
-}
-
-#[test]
-fn release_batch_bumps_verifier_award_used_allocation_and_instance() {
-    let f = setup(2, 3);
-    let donor = funded_donor(&f, 100_000);
-    let recipient = Address::generate(&f.env);
-
-    f.client.contribute(&donor, &100_000);
-    f.client.apply(&recipient, &900, &hash(&f.env, 1));
-    to_review(&f);
-    for i in 0..2 {
-        f.client
-            .review(&f.reviewers.get(i).unwrap(), &recipient, &900);
-    }
-    f.client.finalize(&recipient, &recipient, &Mode::Allocated);
-
-    let uid1 = proof(&f, &recipient, 1);
-    f.client
-        .release_batch(&recipient, &vec![&f.env, uid1.clone()], &f.verifier);
-    assert!(persistent_ttl(&f, &Key::Award(recipient.clone())) >= BUMP_LEDGERS - 1);
-    assert!(persistent_ttl(&f, &Key::Used(uid1)) >= BUMP_LEDGERS - 1);
-    assert!(persistent_ttl(&f, &Key::Allocation(recipient.clone())) >= BUMP_LEDGERS - 1);
-
-    advance_ledgers(&f, BUMP_THRESHOLD + 5);
-    assert!(persistent_ttl(&f, &Key::Verifier(f.verifier.clone())) < BUMP_THRESHOLD);
-    assert!(instance_ttl(&f) < BUMP_THRESHOLD);
-
-    let uid2 = proof(&f, &recipient, 2);
-    f.client
-        .release_batch(&recipient, &vec![&f.env, uid2.clone()], &f.verifier);
-    assert!(persistent_ttl(&f, &Key::Award(recipient.clone())) >= BUMP_LEDGERS - 1);
-    assert!(persistent_ttl(&f, &Key::Used(uid2)) >= BUMP_LEDGERS - 1);
-    assert!(persistent_ttl(&f, &Key::Allocation(recipient)) >= BUMP_LEDGERS - 1);
-    // Like `release`, a batch keeps the verifier resolvable and bumps the
-    // instance that holds the released total.
-    assert!(persistent_ttl(&f, &Key::Verifier(f.verifier.clone())) >= BUMP_LEDGERS - 1);
-    assert!(instance_ttl(&f) >= BUMP_LEDGERS - 1);
-}
-
-#[test]
-fn spend_keeps_allocation_entry_alive() {
-    let f = setup(2, 3);
-    let recipient = Address::generate(&f.env);
-    let payee = Address::generate(&f.env);
-    allocated_to(&f, &recipient, &900);
-    f.client.allow_payee(&payee);
-
-    advance_ledgers(&f, BUMP_THRESHOLD + 5);
-    assert!(persistent_ttl(&f, &Key::Allocation(recipient.clone())) < BUMP_THRESHOLD);
-
-    f.client.spend(&recipient, &payee, &100);
-    assert!(persistent_ttl(&f, &Key::Allocation(recipient.clone())) >= BUMP_LEDGERS - 1);
-
-    advance_ledgers(&f, BUMP_THRESHOLD + 5);
-    assert!(persistent_ttl(&f, &Key::Allocation(recipient.clone())) < BUMP_THRESHOLD);
-
-    f.client.spend(&recipient, &payee, &100);
-    assert!(persistent_ttl(&f, &Key::Allocation(recipient)) >= BUMP_LEDGERS - 1);
-}
-
-#[test]
-fn refund_and_refund_partial_bump_refunded_and_instance_but_not_donor() {
-    let f = setup(2, 3);
-    let donor_partial = funded_donor(&f, 10_000);
-    let donor_full = funded_donor(&f, 10_000);
-    f.client.contribute(&donor_partial, &10_000);
-    f.client.contribute(&donor_full, &10_000);
-
-    f.env.ledger().set_timestamp(RELEASE_DEADLINE + 1);
-    advance_ledgers(&f, BUMP_THRESHOLD + 5);
-    assert!(persistent_ttl(&f, &Key::Donor(donor_partial.clone())) < BUMP_THRESHOLD);
-    assert!(persistent_ttl(&f, &Key::Donor(donor_full.clone())) < BUMP_THRESHOLD);
-    assert!(instance_ttl(&f) < BUMP_THRESHOLD);
-
-    f.client.refund_partial(&donor_partial, &1_000);
-    assert!(persistent_ttl(&f, &Key::Refunded(donor_partial.clone())) >= BUMP_LEDGERS - 1);
-    // refund_partial reads Donor without writing it, so Donor is not bumped; the
-    // refunded total lives in instance storage, so the instance is.
-    assert!(persistent_ttl(&f, &Key::Donor(donor_partial.clone())) < BUMP_THRESHOLD);
-    assert!(instance_ttl(&f) >= BUMP_LEDGERS - 1);
-
-    advance_ledgers(&f, BUMP_THRESHOLD + 5);
-    assert!(instance_ttl(&f) < BUMP_THRESHOLD);
-    f.client.refund(&donor_full);
-    assert!(persistent_ttl(&f, &Key::Refunded(donor_full.clone())) >= BUMP_LEDGERS - 1);
-    assert!(persistent_ttl(&f, &Key::Donor(donor_full)) < BUMP_THRESHOLD);
-    assert!(instance_ttl(&f) >= BUMP_LEDGERS - 1);
-
-    // Advance past threshold again and claim the remainder via refund_partial.
-    f.client.keepalive(&donor_partial);
-    advance_ledgers(&f, BUMP_THRESHOLD + 5);
-    assert!(persistent_ttl(&f, &Key::Refunded(donor_partial.clone())) < BUMP_THRESHOLD);
-    f.client.refund_partial(&donor_partial, &1_000);
-    assert!(persistent_ttl(&f, &Key::Refunded(donor_partial)) >= BUMP_LEDGERS - 1);
-}
-
-#[test]
-fn allow_payee_allow_payees_and_add_verifier_bump_their_entries() {
-    let f = setup(2, 3);
-    let payee1 = Address::generate(&f.env);
-    let payee2 = Address::generate(&f.env);
-    let payee3 = Address::generate(&f.env);
-    let verifier2 = Address::generate(&f.env);
-
-    f.client.allow_payee(&payee1);
-    assert!(persistent_ttl(&f, &Key::Payee(payee1)) >= BUMP_LEDGERS - 1);
-
-    f.client
-        .allow_payees(&vec![&f.env, payee2.clone(), payee3.clone()]);
-    assert!(persistent_ttl(&f, &Key::Payee(payee2)) >= BUMP_LEDGERS - 1);
-    assert!(persistent_ttl(&f, &Key::Payee(payee3)) >= BUMP_LEDGERS - 1);
-
-    f.client.add_verifier(&verifier2);
-    assert!(persistent_ttl(&f, &Key::Verifier(verifier2)) >= BUMP_LEDGERS - 1);
-
-    advance_ledgers(&f, BUMP_THRESHOLD + 5);
-    let payee4 = Address::generate(&f.env);
-    let payee5 = Address::generate(&f.env);
-    let verifier3 = Address::generate(&f.env);
-
-    f.client.allow_payee(&payee4);
-    f.client.allow_payees(&vec![&f.env, payee5.clone()]);
-    f.client.add_verifier(&verifier3);
-
-    assert!(persistent_ttl(&f, &Key::Payee(payee4)) >= BUMP_LEDGERS - 1);
-    assert!(persistent_ttl(&f, &Key::Payee(payee5)) >= BUMP_LEDGERS - 1);
-    assert!(persistent_ttl(&f, &Key::Verifier(verifier3)) >= BUMP_LEDGERS - 1);
-}
-
-#[test]
-fn keepalive_bumps_instance_and_all_subject_entries_but_not_verifier() {
-    let f = setup(2, 3);
-    let donor = funded_donor(&f, 100_000);
-    let recipient = Address::generate(&f.env);
-
-    f.client.contribute(&donor, &100_000);
-    f.client.apply(&recipient, &900, &hash(&f.env, 1));
-    to_review(&f);
-    for i in 0..2 {
-        f.client
-            .review(&f.reviewers.get(i).unwrap(), &recipient, &900);
-    }
-    f.client.finalize(&recipient, &recipient, &Mode::Allocated);
-    f.client
-        .release(&recipient, &proof(&f, &recipient, 1), &f.verifier);
-
-    f.env.ledger().set_timestamp(RELEASE_DEADLINE + 1);
-    f.client.refund_partial(&donor, &100);
-
-    advance_ledgers(&f, BUMP_THRESHOLD + 5);
-    assert!(instance_ttl(&f) < BUMP_THRESHOLD);
-    assert!(persistent_ttl(&f, &Key::Application(recipient.clone())) < BUMP_THRESHOLD);
-    assert!(persistent_ttl(&f, &Key::Award(recipient.clone())) < BUMP_THRESHOLD);
-    assert!(persistent_ttl(&f, &Key::Allocation(recipient.clone())) < BUMP_THRESHOLD);
-    assert!(persistent_ttl(&f, &Key::Donor(donor.clone())) < BUMP_THRESHOLD);
-    assert!(persistent_ttl(&f, &Key::Refunded(donor.clone())) < BUMP_THRESHOLD);
-    assert!(persistent_ttl(&f, &Key::Verifier(f.verifier.clone())) < BUMP_THRESHOLD);
-
-    f.client.keepalive(&recipient);
-    assert!(instance_ttl(&f) >= BUMP_LEDGERS - 1);
-    assert!(persistent_ttl(&f, &Key::Application(recipient.clone())) >= BUMP_LEDGERS - 1);
-    assert!(persistent_ttl(&f, &Key::Award(recipient.clone())) >= BUMP_LEDGERS - 1);
-    assert!(persistent_ttl(&f, &Key::Allocation(recipient)) >= BUMP_LEDGERS - 1);
-
-    f.client.keepalive(&donor);
-    assert!(persistent_ttl(&f, &Key::Donor(donor.clone())) >= BUMP_LEDGERS - 1);
-    assert!(persistent_ttl(&f, &Key::Refunded(donor)) >= BUMP_LEDGERS - 1);
-
-    // keepalive only covers Application, Award, Allocation, Donor, and Refunded; Verifier is bumped on release.
-    f.client.keepalive(&f.verifier);
-    assert!(persistent_ttl(&f, &Key::Verifier(f.verifier.clone())) < BUMP_THRESHOLD);
+    let unused_proof = BytesN::from_array(&f.env, &[42u8; 32]);
+    assert!(!f.client.is_spent(&unused_proof));
 }

@@ -19,5 +19,5 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["vite.config.ts", "src/test/reachable.test.ts", "src/test/copy-claims.test.ts"]
+  "include": ["vite.config.ts", "src/test/reachable.test.ts", "src/test/copy-claims.test.ts", "src/test/new-tab-links.test.ts"]
 }

@@ -180,7 +180,11 @@ React 19 + TypeScript + Vite. `react-router-dom` 7, `lucide-react` for icons,
 ```
 
 Providers wrap in this order: `ThemeProvider` → `WalletProvider` →
-`SorobanProvider` → `ErrorBoundary` → `Router`.
+`ErrorBoundary` → `Router`. `SorobanProvider` is not at the root: each app route
+mounts it around its own page (`inSoroban` in `App.tsx`), so the contract clients
+and the Stellar SDK load with the first app route, never with the landing page.
+Keep `@stellar/stellar-sdk` and `@milepost/*` out of anything `/` imports
+statically (`config/network.ts`, `lib/restore.ts` and `useBalances` already do).
 
 ### Building blocks — reuse these, do not reinvent
 
@@ -229,7 +233,8 @@ rejects hard-coded colours and off-scale spacing.
   (`--surface`, `--text`, `--border`, `--refund`, …) are aliases onto these.
 - **Type:** `--font-display` (Bricolage Grotesque) for headlines, `--font-sans`
   (Instrument Sans) for UI, `--font-numeric` (IBM Plex Mono, tabular) for every
-  number, amount, address and id.
+  number, amount, address and id. All three are self-hosted with `font-display:
+  swap`; deployed pages use same-origin font requests only.
 - **Spacing:** a 4px scale, `--space-1` (0.25rem) through `--space-16` (8rem).
   Anything off the scale is a mistake, not a nuance.
 - **Shape:** buttons and badges are pills (`--radius-pill`), inputs
@@ -310,6 +315,9 @@ Rules that hold on this page:
   uncompressed JS bytes with 5% allowed growth (raised during the redesign,
   when the app was about 1,115,000). CI fails on regression. A
   heavy animation or chart library will break it — check before adding one.
+- **Landing-page performance budget.** The browser job measures the built
+  landing page and gates LCP at 3,000 ms, CLS at 0.08 and total blocking time at
+  300 ms. The page must remain usable without waiting on third-party font hosts.
 - **Tokens only.** No new hard-coded pixel or colour values in page CSS.
 - **Both themes.** Light and dark, every time.
 

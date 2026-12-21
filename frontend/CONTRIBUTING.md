@@ -92,6 +92,18 @@ npm run test:a11y   # every route, light and dark
 The `accessibility` job in the repository's `.github/workflows/ci.yml` runs this
 on every pull request to `dev` and on pushes to `dev` and `main`.
 
+### Browser checks
+
+The `browser` job builds the signed-in and signed-out production bundles and
+serves them with the deployed headers. Along with the route, reflow, contrast
+and keyboard checks, it measures the landing page's LCP, CLS and total blocking
+time against the budgets in `tests/browser/performance.spec.ts`.
+
+```sh
+npm run build:browser
+npm run test:browser
+```
+
 The route check sees every page at rest, so each write sheet (contribute,
 release, batch release, partial refund, vote, attest, finalize, deploy) is also
 opened and walked through its steps (form, confirm, pending, done, failed, as
@@ -108,6 +120,35 @@ A rule that genuinely cannot be fixed is recorded in
 (optional), the `rule` id and a `reason`. The suite fails on an entry with no
 reason, and review treats the list as something that should stay empty. Prefer
 fixing the page.
+
+### Console errors in tests
+
+`npm test` fails any test that logs a `console.error` it did not expect (#690).
+React reports render, `act()` and prop-type problems this way, and a test can
+pass while one is logged. The guard is installed once for every test file, in
+`src/test/setup.ts`, and implemented in `src/test/consoleErrors.ts`.
+
+A test that logs an error on purpose says so first, with the message it expects
+and the reason:
+
+```ts
+import { expectConsoleError } from '../test/consoleErrors';
+
+expectConsoleError(/Loading chunk 123 failed/, 'the lazy chunk fails on purpose');
+```
+
+Call it in the test body, before the code that logs. The pattern is matched
+against the whole message, and a reason of ten characters or fewer throws. The
+opt-ins reset before each test. The error still prints, so it stays visible in
+the log. `console.warn` is not checked.
+
+To run it locally:
+
+```sh
+cd frontend
+npm ci            # first time, or after a dependency change
+npm test          # every test, including the console guard
+```
 
 ### Network setting
 
@@ -141,6 +182,119 @@ or this check names the id and the file it reached.
 ```sh
 npm run check:mainnet-build            # build for mainnet, then check
 bash scripts/check-mainnet-build.sh --no-build   # check an existing dist-mainnet/
+```
+
+### No literal XLM as a programme amount's unit
+
+Programmes can be funded in any token, so a programme amount is labelled with
+the programme's own asset, from `useProgrammeAsset`. Network fees, the wallet's
+native balance and Friendbot really are XLM, and only that code may say so.
+
+`npm run lint` runs `milepost/no-literal-xlm-unit`
+(`eslint-rules/no-literal-xlm-unit.js`). It fails on:
+
+- `'XLM'` passed to `formatAmount`, `describeAmount` or `formatIn`, as the
+  asset argument or as an option value: `formatAmount(x, { asset: 'XLM' })`.
+- `'XLM'` as a JSX attribute or expression: `asset="XLM"`, `{'XLM'}`.
+- A figure followed by XLM in JSX or a template: `{amount} XLM`,
+  `placeholder="25,000 XLM"`, `` `${amount} XLM` ``.
+
+Prose that names the coin without an amount ("fees are paid in XLM") passes.
+Tests (`*.test.ts(x)` and `src/test/`) are not checked.
+
+**Allowlist.** Files where XLM really is the unit are listed in
+`eslint.config.js`, each with a comment giving its reason. Add a file there only
+if everything it formats is a fee, the native balance or Friendbot. If a file
+also shows programme amounts, disable the rule on the one line instead, and
+give a reason after `--`:
+
+```tsx
+{/* eslint-disable-next-line milepost/no-literal-xlm-unit -- the network fee is always paid in XLM */}
+```
+
+The `network` job in `.github/workflows/ci.yml` runs it on every pull request
+to `dev`, together with the rule's own tests.
+
+```sh
+npm run lint                                        # the whole app
+npx eslint src/path/to/file                         # one file
+npm run test:lint-rules                             # the rule's own tests
+```
+
+### Deciding a write's outcome
+
+`useTransaction` can end **idle with an error**: a declined signature or a
+refused simulation returns to `idle`, not `error`. A screen that checks only
+`tx.phase === 'error'` misses those failures. Decide a failure with
+`txFailed(tx)` from `src/hooks/useTransaction.ts`. It is the rule `TxSheet`
+uses: there is an error, nothing is in flight, and the write did not succeed.
+
+`npm run lint` fails on `.phase` compared with `'error'` (`===`, `!==`, `==`,
+`!=`, either way round) and on `case 'error':` in a `switch` on `.phase`. It is
+`no-restricted-syntax` (`noTxPhaseOutcome`) in `eslint.config.js`. Tests are
+not checked.
+
+**Exceptions.** These files are listed in `eslint.config.js`, each with its
+reason:
+
+- `src/hooks/useTransaction.ts`, which owns the phase.
+- `src/components/state/TxSheet.tsx` and `TxStatus.tsx`, the shared
+  transaction UI.
+
+A screen that really means the error phase, for example one that shows a
+declined signature differently from a failure, disables the rule on that line
+and gives the reason after `--`:
+
+```tsx
+// eslint-disable-next-line no-restricted-syntax -- idle with an error is a declined signature here, shown on Confirm
+```
+
+The `network` job in `.github/workflows/ci.yml` runs it on every pull request
+to `dev`, after the rule's own tests.
+
+```sh
+npm run lint                  # the whole app
+npx eslint src/path/to/file   # one file
+npm run test:lint-rules       # the rule's own tests, against eslint.config.js
+### Unused code
+
+Two checks keep dead code out of the app. The `unused` job in
+`.github/workflows/ci.yml` runs both on every pull request to `dev`.
+
+**Unused files, exports and dependencies.** [knip](https://knip.dev) reads the
+app's real entry points from `knip.config.ts`: `src/main.tsx`, which
+`index.html` loads, the Vercel functions in `api/`, and the scripts in
+`scripts/`. Tests and Playwright specs count as users, through knip's Vitest
+and Playwright plugins. It fails on:
+
+- a file nothing imports
+- an export nothing imports (an export also used in its own file is fine)
+- a dependency nothing imports
+- an import of a package that is not in `package.json`
+
+CSS `@import`s count too, so the font packages stay listed only while
+`src/index.css` imports them.
+
+**Files in `public/`.** Vite copies `public/` into the build as is, so knip
+can't see whether a file there is used. `scripts/check-public-assets.mjs` fails
+on any file in `public/` whose served path (`/favicon.svg` or `favicon.svg`)
+does not appear in `src/`, `index.html` or `api/`.
+
+**Ignores.** Every ignore carries its reason:
+
+- knip's are comments in `knip.config.ts`.
+- `public/` exceptions are in `scripts/public-assets-allowlist.json`, as
+  `"path": "reason"`. The check also fails on an entry with no reason, or for a
+  file that no longer exists.
+
+Prefer deleting the dead code to adding an ignore.
+
+```sh
+npm run check:unused          # knip, then the public/ check
+npm run check:unused:code     # knip alone
+npm run check:unused:public   # the public/ check alone
+npx knip --fix --allow-remove-files   # let knip delete what it can (review the diff)
+npm run test:unused      # the public/ check's own tests
 ```
 
 ### Test coverage
@@ -202,6 +356,68 @@ The check only looks at the component that imports the fixture. A component
 that gets fixture values through a hook or a prop has to tag them by hand,
 and review is still what catches that.
 
+### Content-Security-Policy hosts
+
+The deployed app sends a Content-Security-Policy from `vercel.json`, and its
+`connect-src` lists every server the page may talk to. `npm run dev` and
+`npm run preview` send no policy, so a host missing from the list works on your
+machine and is blocked only on the live site. That is how the account balance
+and Friendbot once broke in production.
+
+`scripts/check-csp.mjs` reads every absolute `https://` or `wss://` URL in the
+app's source (`src/`, not tests, plus `VITE_*` URLs in `.env` and
+`.env.production`) and fails when `connect-src` does not allow its host,
+naming the host and each file and line that uses it:
+
+```
+frontend/vercel.json: connect-src does not allow https://friendbot.stellar.org, which the app uses in src/components/layout/AccountMenu.tsx:62 (fetch). ...
+```
+
+It checks every URL, not only those written inside a `fetch`, because the
+hosts that matter most are named once as constants (the RPC and index defaults
+in `src/config/network.ts`) and reach `rpc.Server` or `fetch` through the
+network setting. So when you add a host the app talks to, add it to
+`connect-src` in the same PR.
+
+A URL used as an `href` attribute is a link, not a connection, and needs no
+entry. A host the app only builds links to elsewhere, such as the explorer,
+goes in `scripts/csp-link-only-hosts.json` with a reason:
+
+```json
+{ "host": "stellar.expert", "reason": "The block explorer: ..." }
+```
+
+The check fails on an entry with no reason, on one nothing uses any more, and
+on a link-only host passed straight to `fetch`, an SDK `Server`, an
+`EventSource`, a `WebSocket` or `sendBeacon`.
+
+**Mainnet hosts.** A mainnet build takes its RPC and index URLs from
+`VITE_MAINNET_RPC_URL` and `VITE_MAINNET_INDEXER_URL`, which the source scan
+never sees. `vite build` with `VITE_NETWORK=mainnet` therefore checks both
+origins against connect-src as well. It fails naming each variable and the
+origin to add, for example:
+
+```
+VITE_MAINNET_RPC_URL connects to rpc.provider.example, which connect-src does not allow. Add https://rpc.provider.example to connect-src.
+```
+
+The same build also refuses an RPC or index URL that is not https or does not
+parse, and a contract id that is not a valid `C…` strkey
+(`assertMainnetEnv` in `src/config/networkEnv.ts`). Testnet builds skip both
+checks.
+
+To run it locally:
+
+```sh
+npm run check:csp   # the check CI runs, in the bindings job
+npm run test:csp    # the check's own tests
+```
+
+It cannot see a URL that is only known at run time, such as the address a
+reader pastes into "Fetch from URL" on a programme page, or a mainnet RPC set
+by `VITE_MAINNET_RPC_URL` in the deployment's environment. Those hosts still
+have to be allowed by hand.
+
 The [testing guide](docs/testing-guide.md) covers mocking a contract client,
 the no-network rule, and what the reachability check means when it fires.
 
@@ -212,6 +428,19 @@ the no-network rule, and what the reachability check means when it fires.
 covers amounts, dates, addresses and error messages. Use them rather than
 writing a second version; `src/pages/ProgrammeDetail.tsx` shows the pattern end
 to end.
+
+### Links that open a new tab
+
+Use `NewTabLink` from `src/components/ui` for any link that opens a new tab
+(the explorer, Freighter, the index, a programme's own links). It sets
+`target="_blank"` and `rel="noopener noreferrer"`, and adds a visually hidden
+"(opens in a new tab)" so a screen reader user knows Back will not bring them
+back; the visible text is whatever you pass. With an `aria-label`, which
+replaces the text for a screen reader, the notice is appended to the label
+instead.
+
+A raw `target="_blank"` anywhere else in `src/` fails lint (`eslint.config.js`)
+and `src/test/new-tab-links.test.ts`.
 
 ## Styling
  

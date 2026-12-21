@@ -97,9 +97,10 @@ export function csvRow(fields: CsvCell[]): string {
  * so nothing is lost to rounding. Amounts are marked numeric; recipient,
  * payee, mode, and metadata remain text.
  */
-export function awardsToCsv(awards: IndexedAward[], indexedAt: string): string {
+export function awardsToCsv(awards: IndexedAward[], asset: string): string {
   const header = csvRow([
     'Recipient',
+    'Asset',
     'Granted (stroops)',
     'Granted (units)',
     'Released (stroops)',
@@ -114,6 +115,7 @@ export function awardsToCsv(awards: IndexedAward[], indexedAt: string): string {
   const rows = awards.map((award) =>
     csvRow([
       award.recipient,
+      asset,
       numericCell(award.granted),
       numericCell(stroopsToUnits(award.granted)),
       numericCell(award.released),
@@ -126,20 +128,7 @@ export function awardsToCsv(awards: IndexedAward[], indexedAt: string): string {
     ]),
   );
 
-  const notice = csvRow([
-    `From the advisory public index. Indexed at ${indexedAt}.`,
-    '',
-    '',
-    '',
-    '',
-    '',
-    '',
-    '',
-    '',
-    '',
-  ]);
-
-  return [header, notice, ...rows].join('\n');
+  return [header, ...rows].join('\n');
 }
 
 /**
@@ -176,6 +165,51 @@ export function contributionsToCsv(cards: readonly ContributionCard[]): string {
     });
 
   return [header, ...rows].join('\n');
+}
+
+export interface PayeeCsvRow {
+  address: string;
+  label: string;
+  status: string;
+}
+
+export interface SignedAttestationCsvRow {
+  uid: string;
+  programme: string;
+  recipient: string;
+  tranche: number | null;
+  /** Milliseconds since the epoch, when this browser recorded it. */
+  signedAt: number | null;
+  status: string;
+}
+
+/**
+ * The payee list as CSV: address, label, status. The address is the first
+ * column, so the file pastes straight back into the bulk form, which reads the
+ * first field of each line and skips the header.
+ */
+export function payeesToCsv(rows: readonly PayeeCsvRow[]): string {
+  const header = csvRow(['address', 'label', 'status']);
+  return [header, ...rows.map((r) => csvRow([r.address, r.label, r.status]))].join('\n');
+}
+
+/**
+ * The verifier's signed attestations, one row per attestation. Callers pass
+ * real entries only; sample rows are never part of the list.
+ */
+export function signedAttestationsToCsv(rows: readonly SignedAttestationCsvRow[]): string {
+  const header = csvRow(['attestation id', 'programme', 'recipient', 'tranche', 'signed at', 'status']);
+  const body = rows.map((r) =>
+    csvRow([
+      r.uid,
+      r.programme,
+      r.recipient,
+      r.tranche === null ? '' : numericCell(r.tranche),
+      r.signedAt === null ? '' : new Date(r.signedAt).toISOString(),
+      r.status,
+    ]),
+  );
+  return [header, ...body].join('\n');
 }
 
 /** Stroop string to decimal units string (7 decimal places, no trailing zeros). */

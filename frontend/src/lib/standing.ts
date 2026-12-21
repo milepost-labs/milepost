@@ -39,6 +39,7 @@ export interface StandingAggregate {
   totalReceived: bigint;
 }
 
+// eslint-disable-next-line milepost/no-literal-xlm-unit -- existing use: the record's total spans programmes in different assets and needs its own fix, out of scope for #844
 const formatXlm = (amount: bigint) => formatAmount(amount, { asset: 'XLM' });
 
 /**

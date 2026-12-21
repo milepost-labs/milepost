@@ -178,12 +178,12 @@ export function ErrorPanel({
       : null;
 
   const { pathname } = useLocation();
-  // Recomputed only when a new error arrives, not on every render, so
-  // "Time" reflects when this failure happened rather than when it was last
-  // painted.
+  // Stamped once per error: a route change alone must not restamp "Time" (or
+  // "Route") for an error that already happened, so only a new `explained`
+  // recomputes it.
   const details = useMemo(
     () => formatErrorDetails(explained, { route: pathname, time: new Date() }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- deliberately keyed on the error alone
     [explained],
   );
 

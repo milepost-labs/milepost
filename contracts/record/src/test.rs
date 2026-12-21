@@ -7,8 +7,10 @@ use soroban_sdk::{testutils::Address as _, testutils::Ledger as _, Env, Event as
 // Upgrading needs a real uploaded wasm to point at. Importing this crate's own
 // artifact means `cargo build --target wasm32v1-none --release` must run first,
 // which CI already does before testing — the registry's tests rely on the same.
+// build.rs writes the import with an absolute path, so it also resolves in
+// cargo-mutants' copy of the workspace.
 mod built {
-    soroban_sdk::contractimport!(file = "../../target/wasm32v1-none/release/milepost_record.wasm");
+    include!(concat!(env!("OUT_DIR"), "/import_wasm.rs"));
 }
 
 struct Fixture {
@@ -759,4 +761,72 @@ fn keepalive_bumps_standing_but_not_seen() {
     f.client.keepalive(&f.subject);
     assert!(ttl(&Key::Standing(f.subject.clone())) >= BUMP_LEDGERS - 1);
     assert!(ttl(&Key::Seen(f.subject.clone(), f.programme.clone())) < BUMP_THRESHOLD);
+}
+
+#[test]
+fn admin_handover_and_upgrade_enforce_admin_auth() {
+    use soroban_sdk::testutils::{MockAuth, MockAuthInvoke};
+    use soroban_sdk::IntoVal;
+
+    let f = setup();
+    assert_eq!(f.client.get_admin(), f.admin);
+
+    f.client
+        .credit(&f.writer, &f.subject, &f.programme, &250, &hash(&f.env, 9));
+    let before = f.client.get_standing(&f.subject);
+    assert_eq!(before.total_credited, 250);
+
+    let outsider = Address::generate(&f.env);
+    let new_admin = Address::generate(&f.env);
+
+    // Non-admin cannot call set_admin
+    let non_admin_res = f
+        .client
+        .mock_auths(&[MockAuth {
+            address: &outsider,
+            invoke: &MockAuthInvoke {
+                contract: &f.client.address,
+                fn_name: "set_admin",
+                args: (new_admin.clone(),).into_val(&f.env),
+                sub_invokes: &[],
+            },
+        }])
+        .try_set_admin(&new_admin);
+    assert!(non_admin_res.is_err());
+
+    // Current admin can hand over admin and emit AdminChanged
+    f.client
+        .mock_auths(&[MockAuth {
+            address: &f.admin,
+            invoke: &MockAuthInvoke {
+                contract: &f.client.address,
+                fn_name: "set_admin",
+                args: (new_admin.clone(),).into_val(&f.env),
+                sub_invokes: &[],
+            },
+        }])
+        .set_admin(&new_admin);
+    assert_eq!(f.client.get_admin(), new_admin);
+
+    let events = f.env.events().all();
+    assert!(!events.is_empty());
+
+    // Old admin can no longer call set_admin
+    let old_admin_res = f
+        .client
+        .mock_auths(&[MockAuth {
+            address: &f.admin,
+            invoke: &MockAuthInvoke {
+                contract: &f.client.address,
+                fn_name: "set_admin",
+                args: (outsider.clone(),).into_val(&f.env),
+                sub_invokes: &[],
+            },
+        }])
+        .try_set_admin(&outsider);
+    assert!(old_admin_res.is_err());
+
+    // Standing remains readable after admin handover
+    let after = f.client.get_standing(&f.subject);
+    assert_eq!(after.total_credited, 250);
 }

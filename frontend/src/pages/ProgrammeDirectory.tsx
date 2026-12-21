@@ -1,3 +1,4 @@
+import type { MouseEvent } from 'react';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { MoneyLegend, MoneyRow } from '../components/programme/MoneyRow';
@@ -9,6 +10,8 @@ import { useIndexedList, useProgrammeChainReads, useRegistryProgrammes } from '.
 import { useProgrammeAsset, useProgrammeAssets } from '../hooks/useProgrammeAsset';
 import { useWallet } from '../context/useWallet';
 import { useAnnouncer } from '../context/useAnnouncer';
+import { usePageTitle } from '../hooks/usePageTitle';
+import { usePagerFocus } from '../hooks/usePagerFocus';
 import { useProgrammeMetadata } from '../hooks/useProgrammeMetadata';
 import { VERTICALS } from '../lib/metadata';
 import { fetchMeta, fetchProgrammes, indexMismatch, isStale } from '../lib/indexer';
@@ -64,6 +67,7 @@ const PAGE_SIZE = 24;
  * linked and survives a reload.
  */
 export const ProgrammeDirectory = () => {
+  usePageTitle('Programmes');
   const [params, setParams] = useSearchParams();
   const query = params.get('q') ?? '';
   const phase = asPhase(params.get('phase'));
@@ -197,8 +201,14 @@ export const ProgrammeDirectory = () => {
     [shown, clampedPage],
   );
 
+  const pageStart = (clampedPage - 1) * PAGE_SIZE + 1;
+  const pageEnd = Math.min(clampedPage * PAGE_SIZE, shown.length);
+  const pageRange = `Programmes ${pageStart}–${pageEnd} of ${shown.length}`;
+  const { targetRef: gridRef, beforePage } = usePagerFocus<HTMLDivElement>(clampedPage, pageRange);
+
   const setPage = useCallback(
-    (next: number) => {
+    (event: MouseEvent<HTMLButtonElement>, next: number) => {
+      beforePage(event, next, totalPages);
       setParams(
         (prev) => {
           const p = new URLSearchParams(prev);
@@ -209,7 +219,7 @@ export const ProgrammeDirectory = () => {
         { replace: true },
       );
     },
-    [setParams],
+    [beforePage, totalPages, setParams],
   );
 
   // Only the visible page's real IDs get chain reads.
@@ -440,7 +450,13 @@ export const ProgrammeDirectory = () => {
 
         {!loading && shown.length > 0 && (
           <>
-            <div className="directory-grid">
+            <div
+              ref={gridRef}
+              className="directory-grid pager-target"
+              role="group"
+              aria-label={pageRange}
+              tabIndex={-1}
+            >
               {hydrated.map((programme) => (
                 <ProgrammeCard
                   key={programme.id}
@@ -456,24 +472,22 @@ export const ProgrammeDirectory = () => {
                 <button
                   type="button"
                   className="directory-pagination__btn"
-                  onClick={() => setPage(clampedPage - 1)}
+                  onClick={(event) => setPage(event, clampedPage - 1)}
                   disabled={clampedPage <= 1}
                   aria-label="Previous page"
                 >
                   <ChevronLeft size={16} aria-hidden="true" />
                   Previous
                 </button>
-                <span
-                  className="directory-pagination__count"
-                  aria-live="polite"
-                  aria-atomic="true"
-                >
-                  {(clampedPage - 1) * PAGE_SIZE + 1}–{Math.min(clampedPage * PAGE_SIZE, shown.length)} of {shown.length}
+                {/* Not a live region: usePagerFocus announces the range, or
+                    moves focus to the grid whose label carries it. */}
+                <span className="directory-pagination__count">
+                  {pageStart}–{pageEnd} of {shown.length}
                 </span>
                 <button
                   type="button"
                   className="directory-pagination__btn"
-                  onClick={() => setPage(clampedPage + 1)}
+                  onClick={(event) => setPage(event, clampedPage + 1)}
                   disabled={clampedPage >= totalPages}
                   aria-label="Next page"
                 >
@@ -573,7 +587,7 @@ function ProgrammeCard({
       ) : (
         <>
           <span className="directory-card__money">
-            <MoneyRow chain={chain} count={40} variant="card" />
+            <MoneyRow chain={chain} count={40} variant="card" asset={asset} />
           </span>
 
           <span className="directory-card__figures">

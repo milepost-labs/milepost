@@ -126,6 +126,7 @@ describe('FinalizeSheet', () => {
     award: 12_000_000_000n,
     asset: 'XLM',
     left: 50_000_000_000n,
+    minimum: 0n,
     sample: false,
     policy: null,
   };
@@ -276,9 +277,8 @@ describe('ReleaseBatchSheet', () => {
       />
     ));
   const toConfirm = async () => {
-    fireEvent.change(screen.getByLabelText(/Attestation ids/), {
-      target: { value: `${'a'.repeat(64)}\n${'b'.repeat(64)}` },
-    });
+    fireEvent.change(screen.getByLabelText('Attestation id 1'), { target: { value: 'a'.repeat(64) } });
+    fireEvent.change(screen.getByLabelText('Attestation id 2'), { target: { value: 'b'.repeat(64) } });
     fireEvent.change(screen.getByLabelText('Attester address'), { target: { value: ATTESTER } });
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     await screen.findByRole('button', { name: 'Sign and release 2' });

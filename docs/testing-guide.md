@@ -240,19 +240,48 @@ and decide which of two things it is:
    `sweeping_unclaimed_closes_out_an_unswept_fee`,
    `batch_release_accepts_the_maximum_size`.
 2. **An equivalent mutant.** It cannot change behaviour, because the case it
-   differs on cannot happen. Add it to `exclude_re` in `.cargo/mutants.toml`
-   with a comment explaining why it is unreachable. An exclusion without a reason
-   will be sent back in review.
+   differs on cannot happen. If the code can be written so the mutant does not
+   arise (`!= 0` rather than `> 0` on an unsigned value), prefer that. Otherwise
+   add it to `exclude_re` in `.cargo/mutants.toml` with a comment explaining why
+   it is unreachable. An exclusion without a reason will be sent back in review.
+   Match it by operator and function, never by line, and end the entry with
+   `# N`, the number of mutants it excludes; `scripts/mutants.sh` fails when the
+   count stops matching.
 
 When in doubt it is (1). "No test would notice" is the finding; "it cannot
 happen" needs an argument.
+
+### Mutants that do not compile
+
+A mutant that does not build is **unviable**: it tests nothing. The report
+lists them under "Unviable mutants", and `scripts/mutants.sh` fails a run in
+which more than 5% are unviable. The build log for each is in
+`mutants.out/log/`. Two causes have been dealt with in `.cargo/mutants.toml`:
+
+- **A lint, not the mutation.** Tests compare TTLs with `BUMP_LEDGERS - 1`.
+  Mutating `90 * DAY_IN_LEDGERS` to `/` or `+` makes that overflow at compile
+  time, and the deny-by-default `arithmetic_overflow` lint stopped the test
+  crate building. `cap_lints = true` turns lints into warnings for mutation
+  runs, so the mutant builds and the test catches it.
+- **A replacement value the type cannot have.** For a return type it has no
+  rule for, cargo-mutants returns `Default::default()`. Contract types such as
+  `Schema` or `Award`, and the SDK's `Address` and `BytesN<32>`, have no
+  `Default`, so those mutants can never compile. They are excluded by return
+  type, with counts, like the equivalent mutants.
+
+If the share rises again, read a few logs first: many unviable mutants from
+one cause usually mean the tree, not the mutations, needs fixing.
 
 ### Explained survivors
 
 | Mutant | Why it is excluded |
 | :--- | :--- |
-| `release_batch`: `award.tranches > 0` → `>=` | Differs only for an award with zero tranches. The constructor refuses `tranches == 0`, and every award copies the config's value, so the branch is unreachable. |
 | `review` (both branches): `approved < existing` → `<=` | Changes only whether a vote is inserted before or after an equal vote. Equal `i128`s are indistinguishable, so the sorted votes and the median are identical. |
+| `extend_release_deadline`: `new_release_deadline > config.sweep_deadline` → `>=` | When the two are equal, both branches set the sweep deadline to the same value. |
+
+`release_batch` used to need an entry for `award.tranches > 0` → `>=`, which
+differs only for an award with zero tranches, which the line above it already
+refuses. It is now written `award.tranches != 0`, which has no such mutant.
 
 ## The full gate
 

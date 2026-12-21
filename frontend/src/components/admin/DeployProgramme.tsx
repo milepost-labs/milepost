@@ -1,4 +1,4 @@
-import { useId, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Buffer } from 'buffer';
 import { ArrowLeft, ArrowRight, Check, Rocket } from 'lucide-react';
@@ -26,6 +26,7 @@ import {
   type DeployDraft,
 } from '../../lib/deployRules';
 import { parseProposalParam } from '../../fixtures/adminFixtures';
+import { clearDeployDraft, loadDeployDraft, saveDeployDraft } from '../../lib/deployDraft';
 import { Button, CopyButton, DisabledReason, Modal, Notice } from '../ui';
 import { ErrorPanel } from '../state/AsyncStates';
 import { TxDone, TxFailed, TxPending } from '../state/TxStatus';
@@ -94,6 +95,15 @@ export function DeployProgramme({ aside }: { aside?: ReactNode }) {
   const badProposal = proposalParam !== null && !proposal.ok;
 
   const [step, setStep] = useState(0);
+
+  // A saved draft is always offered, never silently applied — so a
+  // `?proposal=` link already pre-filling the wizard is never overridden
+  // without asking.
+  const [pendingDraft] = useState(() => loadDeployDraft(wallet.address));
+  const [draftChoice, setDraftChoice] = useState<'none' | 'ask' | 'resumed' | 'discarded'>(() =>
+    pendingDraft === null ? 'none' : 'ask',
+  );
+
   const [form, setForm] = useState<Form>(() => blankForm(prefill));
   const [assetChoice, setAssetChoice] = useState('');
   const [tokenInput, setTokenInput] = useState('');
@@ -101,6 +111,43 @@ export function DeployProgramme({ aside }: { aside?: ReactNode }) {
   const [schemaInput, setSchemaInput] = useState('');
   const [sheetOpen, setSheetOpen] = useState(false);
   const [nowSeconds] = useState(() => Math.floor(Date.now() / 1000));
+
+  const resumeDraft = () => {
+    if (!pendingDraft) return;
+    setForm(pendingDraft.form as Form);
+    setAssetChoice(pendingDraft.assetChoice);
+    setTokenInput(pendingDraft.tokenInput);
+    setSchemaChoice(pendingDraft.schemaChoice);
+    setSchemaInput(pendingDraft.schemaInput);
+    setDraftChoice('resumed');
+  };
+
+  const discardDraft = () => {
+    clearDeployDraft(wallet.address);
+    // Discarding after a resume also clears the fields it restored; choosing
+    // the proposal link instead of an offered draft leaves the form as is.
+    if (draftChoice === 'resumed') {
+      setForm(blankForm(prefill));
+      setAssetChoice('');
+      setTokenInput('');
+      setSchemaChoice('');
+      setSchemaInput('');
+    }
+    setDraftChoice('discarded');
+  };
+
+  // Keep the draft as the wizard changes, a moment after typing pauses. Not
+  // while a found draft is still waiting to be offered — that would
+  // overwrite it with the blank or proposal-prefilled form before the
+  // person has chosen.
+  useEffect(() => {
+    if (draftChoice === 'ask') return;
+    const timer = window.setTimeout(
+      () => saveDeployDraft(wallet.address, { form, assetChoice, tokenInput, schemaChoice, schemaInput }),
+      400,
+    );
+    return () => window.clearTimeout(timer);
+  }, [wallet.address, form, assetChoice, tokenInput, schemaChoice, schemaInput, draftChoice]);
 
   // The testnet pilot's asset and schema, offered as the first choice.
   const pilotRead = useKeyedRead(DEMO_PROGRAMME_ID || null, async () => {
@@ -199,7 +246,10 @@ export function DeployProgramme({ aside }: { aside?: ReactNode }) {
         },
       };
     });
-    if (address) announce('Programme deployed.');
+    if (address) {
+      announce('Programme deployed.');
+      clearDeployDraft(wallet.address);
+    }
   };
 
   const closeSheet = () => {
@@ -332,7 +382,34 @@ export function DeployProgramme({ aside }: { aside?: ReactNode }) {
       </nav>
 
       <section className="deploy-panel" aria-labelledby={titleId}>
-        {prefill && step === 0 && (
+        {draftChoice === 'ask' && step === 0 && (
+          <Notice tone="info" role="status">
+            <span className="deploy-proposal">
+              <strong>You have an unfinished draft from this browser{prefill ? ', and this link pre-fills a ' +
+                'funder’s proposal' : ''}.</strong>{' '}
+              {prefill ? 'Which should this wizard use?' : 'Resume it, or start a fresh programme?'}
+              <span className="deploy-proposal__actions">
+                <Button size="sm" variant="secondary" onClick={resumeDraft}>
+                  Resume my draft
+                </Button>
+                <Button size="sm" variant="ghost" onClick={discardDraft}>
+                  {prefill ? 'Use the proposal link' : 'Start fresh'}
+                </Button>
+              </span>
+            </span>
+          </Notice>
+        )}
+        {draftChoice === 'resumed' && step === 0 && (
+          <Notice tone="info" role="status">
+            <span className="deploy-proposal">
+              Resumed the draft you started in this browser.
+              <Button size="sm" variant="ghost" onClick={discardDraft}>
+                Discard draft and start over
+              </Button>
+            </span>
+          </Notice>
+        )}
+        {prefill && draftChoice !== 'ask' && step === 0 && (
           <Notice tone="info">
             <span className="deploy-proposal">
               <strong>Pre-filled from a funder’s proposal.</strong> Check the terms with them before deploying.

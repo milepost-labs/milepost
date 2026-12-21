@@ -72,7 +72,8 @@
 //! ## Pause and deadlines: the clock keeps running
 //!
 //! Pausing halts the forward money-path (`contribute`, `apply`, `review`,
-//! `finalize`, `spend`, `release`) but **does not pause the ledger clock**.
+//! `finalize`, `spend`, `release`, `release_batch`) but **does not pause the
+//! ledger clock**.
 //! The programme deadlines (`apply_deadline`, `review_deadline`,
 //! `release_deadline`, `sweep_deadline`) are absolute wall-clock timestamps and
 //! continue to tick down during a pause.
@@ -214,6 +215,15 @@ pub const MAX_QUORUM: u32 = 16;
 pub const MAX_FEE_BPS: u32 = 1_000;
 /// Maximum number of payees in a single batch operation.
 pub const MAX_PAYEE_BATCH: u32 = 50;
+/// Maximum number of tranches released in a single `release_batch` call.
+///
+/// Lower than [`MAX_PAYEE_BATCH`] because each released tranche publishes two
+/// events (`Released`, which carries the whole award, and the standing credit),
+/// and a transaction may carry only 16,384 bytes of events. Fifty tranches
+/// measured 62,588 bytes, nearly four times the limit, so a batch that size
+/// could never be submitted. See `release_batch_worst_case_stays_within_network_limits`,
+/// which holds this value to 80% of every network limit.
+pub const MAX_RELEASE_BATCH: u32 = 10;
 const BPS_DENOMINATOR: i128 = 10_000;
 
 #[contracterror]
@@ -1446,8 +1456,8 @@ impl Programme {
     /// Batch release multiple tranches in one transaction.
     ///
     /// Takes a bounded vector of attestation uids, verifying each independently
-    /// as the single-proof path does. The batch is bounded by MAX_PAYEE_BATCH
-    /// (reused from payee batching). Each proof must still be verified independently
+    /// as the single-proof path does. The batch is bounded by MAX_RELEASE_BATCH,
+    /// the largest batch whose events fit the network's per-transaction limit. Each proof must still be verified independently
     /// — batching must not weaken any check.
     ///
     /// Partial failure behaviour: if any proof fails verification or is already spent,
@@ -1459,7 +1469,10 @@ impl Programme {
         uids: Vec<BytesN<32>>,
         attester: Address,
     ) -> Result<i128, Error> {
-        if uids.len() > MAX_PAYEE_BATCH {
+        // First, as in `release`: a paused programme refuses the call before
+        // anything else is looked at, whatever else is wrong with it.
+        Self::require_not_paused(&env)?;
+        if uids.len() > MAX_RELEASE_BATCH {
             return Err(Error::BatchTooLarge);
         }
         if uids.is_empty() {
@@ -1499,7 +1512,10 @@ impl Programme {
             return Err(Error::AwardFullyReleased);
         }
 
-        let tranche_amount = if award.tranches > 0 {
+        // `!= 0` rather than `> 0`: the same test for a u32, but `> 0` gives
+        // cargo-mutants an equivalent `>= 0` mutant (the check above already
+        // refuses an award with no tranches) that no test could catch.
+        let tranche_amount = if award.tranches != 0 {
             award.granted / award.tranches as i128
         } else {
             0
@@ -1894,7 +1910,7 @@ impl Programme {
     /// Emergency pause: temporarily halt money-forward operations while leaving
     /// refund and sweep paths open so donors are never trapped.
     ///
-    /// Covers: contribute, apply, review, finalize, spend, release.
+    /// Covers: contribute, apply, review, finalize, spend, release, release_batch.
     /// Does NOT cover: refund, refund_partial, sweep_fee, sweep_unclaimed
     /// (donors must always be able to reclaim their money, even during an emergency).
     ///
@@ -1986,6 +2002,16 @@ impl Programme {
             .persistent()
             .get(&Key::Application(applicant))
             .ok_or(Error::ApplicationNotFound)
+    }
+
+    /// The amount this reviewer currently has recorded for this applicant.
+    ///
+    /// Applications keep amounts sorted for award calculation, not reviewer
+    /// identities, so this is the authoritative read for a reviewer's own vote.
+    pub fn get_vote(env: Env, applicant: Address, reviewer: Address) -> Option<i128> {
+        env.storage()
+            .persistent()
+            .get(&Key::Voted(applicant, reviewer))
     }
 
     pub fn get_award(env: Env, recipient: Address) -> Result<Award, Error> {

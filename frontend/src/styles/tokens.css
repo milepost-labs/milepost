@@ -55,8 +55,8 @@
   /* Fonts. Headlines are Bricolage Grotesque, UI and reading text Instrument
      Sans; numbers, addresses, ids and code are IBM Plex Mono so figures line
      up in columns. */
-  --font-display: 'Bricolage Grotesque', 'Instrument Sans', system-ui, sans-serif;
-  --font-sans: 'Instrument Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Bricolage Grotesque Variable', 'Instrument Sans Variable', system-ui, sans-serif;
+  --font-sans: 'Instrument Sans Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-ui: var(--font-sans);
   --font-numeric: 'IBM Plex Mono', ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, monospace;
   --font-mono: var(--font-numeric);
@@ -300,7 +300,10 @@
   --danger: #f2867c;
   --danger-soft: #3a1a17;
   --focus: #f3c443;
-  --refund-strong: var(--money-refundable);
+  /* Lighter than money-refundable: that orange is 4.0 to 4.3:1 on the dark
+     tinted grounds (accent-soft, warning-soft), under AA for text. This step is
+     at least 5.1:1 on every dark ground. */
+  --refund-strong: #f19670;
   --warning: var(--signal);
   --warning-strong: var(--signal);
   --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4), 0 6px 20px rgba(0, 0, 0, 0.35);
@@ -324,6 +327,14 @@
 /* Every interactive element gets a visible ring. Removing focus outlines
    without replacing them makes an app unusable by keyboard. */
 :is(a, button, summary, input, select, textarea, [tabindex]:not([tabindex="-1"])):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+/* A list a pager moves focus into when its Previous or Next button becomes
+   disabled (usePagerFocus). It is not in the tab order, so the rule above
+   skips it; keyboard users still need to see where focus landed. */
+.pager-target:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: var(--focus-offset);
 }

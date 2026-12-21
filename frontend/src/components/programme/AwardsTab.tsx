@@ -1,4 +1,4 @@
-import type { FC } from 'react';
+import type { FC, MouseEvent } from 'react';
 import { useCallback, useContext, useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Download } from 'lucide-react';
@@ -6,6 +6,8 @@ import { Buffer } from 'buffer';
 import type { Award, ProgrammeConfig } from '@milepost/program';
 import type { IndexedAward } from '../../lib/indexer';
 import { fetchAwards } from '../../lib/indexer';
+import { useProgrammeAsset } from '../../hooks/useProgrammeAsset';
+import { usePagerFocus } from '../../hooks/usePagerFocus';
 import { useIndexedList } from '../../hooks/useIndexedList';
 import { useContractRead, useContractResult } from '../../hooks/useContractRead';
 import { useProgrammeMetadata } from '../../hooks/useProgrammeMetadata';
@@ -228,7 +230,14 @@ interface PaginationProps {
   totalPages: number;
   totalAwards: number;
   pageSize: number;
-  onPage: (page: number) => void;
+  onPage: (event: MouseEvent<HTMLButtonElement>, page: number) => void;
+}
+
+/** The rows shown on a page, e.g. "Awards 26–50 of 60". */
+function awardsRange(page: number, pageSize: number, total: number): string {
+  const start = (page - 1) * pageSize + 1;
+  const end = Math.min(page * pageSize, total);
+  return `Awards ${start}–${end} of ${total}`;
 }
 
 const Pagination: FC<PaginationProps> = ({ page, totalPages, totalAwards, pageSize, onPage }) => {
@@ -240,20 +249,22 @@ const Pagination: FC<PaginationProps> = ({ page, totalPages, totalAwards, pageSi
       <button
         type="button"
         className="awards-tab__page-btn"
-        onClick={() => onPage(page - 1)}
+        onClick={(event) => onPage(event, page - 1)}
         disabled={page <= 1}
         aria-label="Previous page"
       >
         <ChevronLeft size={16} aria-hidden="true" />
         Previous
       </button>
-      <span className="awards-tab__page-count" aria-live="polite" aria-atomic="true">
+      {/* Not a live region: usePagerFocus announces the range, or moves
+          focus to the table whose caption carries it. */}
+      <span className="awards-tab__page-count">
         {start}–{end} of {totalAwards}
       </span>
       <button
         type="button"
         className="awards-tab__page-btn"
-        onClick={() => onPage(page + 1)}
+        onClick={(event) => onPage(event, page + 1)}
         disabled={page >= totalPages}
         aria-label="Next page"
       >
@@ -268,12 +279,14 @@ export const AwardsTab: FC<AwardsTabProps> = ({
   programmeId,
   phase = 'Open',
   isSample = false,
-  asset = 'USDC',
+  asset: displayAsset = 'USDC',
 }) => {
   // A caller may only relax this to a sample when the id really is a fixture id;
   // a contract-shaped id can never be a sample, so its awards always come from
   // the index.
   const sample = isSample && isSampleProgrammeId(programmeId);
+  const programmeAsset = useProgrammeAsset(programmeId);
+  const asset = programmeAsset ?? displayAsset;
 
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -338,8 +351,12 @@ export const AwardsTab: FC<AwardsTabProps> = ({
     return map;
   }, [metadata]);
 
+  const pageRange = awardsRange(clampedPage, PAGE_SIZE, allAwards.length);
+  const { targetRef: tableRef, beforePage } = usePagerFocus<HTMLTableElement>(clampedPage, pageRange);
+
   const handlePage = useCallback(
-    (next: number) => {
+    (event: MouseEvent<HTMLButtonElement>, next: number) => {
+      beforePage(event, next, totalPages);
       setSearchParams(
         (prev) => {
           const params = new URLSearchParams(prev);
@@ -349,7 +366,7 @@ export const AwardsTab: FC<AwardsTabProps> = ({
         { replace: true },
       );
     },
-    [setSearchParams],
+    [beforePage, totalPages, setSearchParams],
   );
 
   const advisoryNote = sample
@@ -358,10 +375,11 @@ export const AwardsTab: FC<AwardsTabProps> = ({
 
   // CSV export covers all awards, not just the visible page.
   const handleDownloadCsv = useCallback(() => {
-    const csv = awardsToCsv(allAwards, new Date().toISOString());
-    const filename = `awards-${programmeId.slice(0, 12)}-${Date.now()}.csv`;
+    if (!programmeAsset) return;
+    const csv = awardsToCsv(allAwards, programmeAsset);
+    const filename = `awards-${programmeId.slice(0, 12)}-advisory-index-${Date.now()}.csv`;
     downloadFile(csv, filename, 'text/csv;charset=utf-8;');
-  }, [allAwards, programmeId]);
+  }, [allAwards, programmeAsset, programmeId]);
 
   const empty =
     phase === 'Open'
@@ -394,6 +412,8 @@ export const AwardsTab: FC<AwardsTabProps> = ({
             variant="ghost"
             size="sm"
             icon={<Download size={14} aria-hidden="true" />}
+            disabled={!programmeAsset}
+            title={programmeAsset ? undefined : 'The programme asset is unavailable'}
             onClick={handleDownloadCsv}
           >
             Download CSV
@@ -420,7 +440,12 @@ export const AwardsTab: FC<AwardsTabProps> = ({
 
       {!loading && !error && allAwards.length > 0 && (
         <>
-          <table className="ui-table awards-tab__table">
+          <table
+            ref={tableRef}
+            className="ui-table awards-tab__table pager-target"
+            tabIndex={-1}
+          >
+            <caption className="visually-hidden">{pageRange}</caption>
             <thead>
               <tr>
                 <th scope="col">Recipient</th>

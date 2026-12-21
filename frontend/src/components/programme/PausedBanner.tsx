@@ -1,4 +1,4 @@
-import { useContractRead, type useProgramme } from '../../hooks';
+import { useProgrammePaused, type useProgramme } from '../../hooks';
 import { Notice } from '../ui';
 import './PausedBanner.css';
 
@@ -24,7 +24,7 @@ export function PausedBanner({
     cacheKey: `${programmeId}:is_paused:${version}`,
   });
 
-  if (!paused.data) return null;
+  if (!paused) return null;
 
   return (
     <Notice tone="warn" role="status" className="paused-banner">

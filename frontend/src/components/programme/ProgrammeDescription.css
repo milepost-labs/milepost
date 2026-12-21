@@ -104,3 +104,19 @@
   padding: 0;
   list-style: none;
 }
+
+.metadata-doc__links a {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--tap-min);
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+
+.metadata-doc__link-host,
+.metadata-doc__link-note {
+  color: var(--ink-muted);
+  font-size: var(--text-xs);
+}

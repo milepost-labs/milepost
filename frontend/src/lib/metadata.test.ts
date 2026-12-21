@@ -84,6 +84,41 @@ describe('validateMetadata', () => {
     expect(validateMetadata(WORKED_EXAMPLE).ok).toBe(true);
   });
 
+  it('refuses bidi controls and invisible format characters in text fields', () => {
+    for (const character of ['\u202e', '\u2066', '\u2069', '\u200b', '\u00ad', '\ufeff']) {
+      expect(validateMetadata(doc({ name: `Programme${character} name` }))).toEqual({
+        ok: false,
+        error: 'name contains invisible or bidirectional formatting characters.',
+      });
+    }
+
+    expect(validateMetadata(doc({ name: '\u0628\u200c\u0628' })).ok).toBe(true);
+    expect(validateMetadata(doc({ name: '\u0915\u200d\u0937' })).ok).toBe(true);
+    expect(validateMetadata(doc({ name: 'word\u200dword' })).ok).toBe(false);
+  });
+
+  it('refuses account and contract addresses embedded in address labels', () => {
+    const account = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
+    const contract = 'CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4';
+    for (const address of [account, contract]) {
+      expect(
+        validateMetadata(
+          doc({
+            labels: [{ address: VERIFIER, role: 'verifier', label: `Primary contact: ${address}` }],
+          }),
+        ),
+      ).toEqual({ ok: false, error: 'A label must not contain a Stellar address.' });
+    }
+
+    expect(
+      validateMetadata(
+        doc({
+          labels: [{ address: VERIFIER, role: 'verifier', label: `G${'A'.repeat(55)}` }],
+        }),
+      ).ok,
+    ).toBe(true);
+  });
+
   it('refuses missing required fields, unknown fields and bad labels', () => {
     expect(validateMetadata({ ...doc(), description: '' })).toEqual({ ok: false, error: 'description is required.' });
     expect(validateMetadata({ ...doc(), recipients: [] }).ok).toBe(false);
@@ -132,6 +167,21 @@ describe('the store', () => {
       body: JSON.stringify(doc({ description: 'x'.repeat(20_000) })),
     });
     expect(big.status).toBe(413);
+    expect(backend.entries.size).toBe(0);
+  });
+
+  it('refuses invisible formatting characters in documents posted to the store', async () => {
+    const { fetcher, backend } = storeFetch();
+    for (const character of ['\u202e', '\u2066', '\u2069', '\u200b', '\u00ad', '\ufeff']) {
+      const response = await fetcher('/api/metadata', {
+        method: 'POST',
+        body: JSON.stringify(doc({ name: `Programme${character} name` })),
+      });
+      expect(response.status).toBe(422);
+      expect(await response.json()).toEqual({
+        error: 'name contains invisible or bidirectional formatting characters.',
+      });
+    }
     expect(backend.entries.size).toBe(0);
   });
 
@@ -337,5 +387,14 @@ describe('publishMetadata and checkDocumentText edge cases', () => {
 
     const otherHash = await metadataHash(doc({ name: 'Different' }));
     expect((await checkDocumentText(canonicalize(doc()), otherHash)).status).toBe('mismatch');
+  });
+
+  it('refuses a committed document with invisible formatting characters when read', async () => {
+    const unsafe = doc({ description: `Description\u202e` });
+    const hash = await metadataHash(unsafe);
+    expect(await checkDocumentText(canonicalize(unsafe), hash)).toEqual({
+      status: 'malformed',
+      reason: 'The document contains invisible or bidirectional formatting characters.',
+    });
   });
 });

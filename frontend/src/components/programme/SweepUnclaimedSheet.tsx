@@ -1,7 +1,8 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect } from 'react';
 import { useAnnouncer } from '../../context/useAnnouncer';
 import { useSoroban } from '../../context/useSoroban';
-import { useTransaction } from '../../hooks/useTransaction';
+import { txFailed, useTransaction } from '../../hooks/useTransaction';
+import { isFailure } from '../../lib/errors';
 import { formatIn } from '../../lib/funding';
 import { receiptOf, type TxReceipt } from '../../lib/fundingTx';
 import { restoreFromAssembled } from '../../lib/restore';
@@ -42,7 +43,7 @@ export function SweepUnclaimedSheet({ programmeId, open, onClose, asset, treasur
     },
   });
 
-  const prepare = () => {
+  const prepare = useCallback(() => {
     void tx.prepare(async () => {
       const assembled = await programmeAt(programmeId).sweep_unclaimed();
       const rawFee = (
@@ -57,19 +58,22 @@ export function SweepUnclaimedSheet({ programmeId, open, onClose, asset, treasur
         },
       };
     });
-  };
+  }, [programmeAt, programmeId, tx.prepare]);
 
   // Simulate as soon as the sheet opens so the fee is ready before signing.
   useEffect(() => {
     if (open && tx.phase === 'idle' && !tx.result) prepare();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, tx.phase, tx.result, prepare]);
 
+  // The same rule TxSheet shows the failure by, so a write that ends idle
+  // with an error is announced too (#843). A declined signature is a choice,
+  // announced quietly; a real failure interrupts (as in PartialRefundSheet).
+  const failed = txFailed(tx);
   useEffect(() => {
-    if (tx.phase === 'error' && tx.error) {
-      announce(`The unclaimed refunds were not sent. ${tx.error.message}`, 'alert');
+    if (failed && tx.error) {
+      announce(`The unclaimed refunds were not sent. ${tx.error.message}`, isFailure(tx.error) ? 'alert' : 'status');
     }
-  }, [announce, tx.error, tx.phase]);
+  }, [announce, failed, tx.error]);
 
   const close = () => {
     if (tx.busy) return;

@@ -174,7 +174,7 @@ describe('AccountMenu', () => {
     expect(screen.getByText(FUNDED).getAttribute('role')).toBeNull();
   });
 
-  it('announces a Friendbot failure once, as an alert', async () => {
+  it('announces a Friendbot failure once, as an alert, with a plain message rather than the raw body (#757)', async () => {
     mockUseBalances.mockReturnValue({
       xlm: 0n,
       asset: null,
@@ -184,10 +184,53 @@ describe('AccountMenu', () => {
       error: null,
       refetch: vi.fn(),
     });
+    const rawBody = JSON.stringify({
+      type: 'https://stellar.org/horizon-errors/server_error',
+      title: 'Internal Server Error',
+      status: 503,
+      detail: 'Friendbot is temporarily unavailable.',
+    });
     globalThis.fetch = vi.fn().mockResolvedValue({
       ok: false,
       status: 503,
-      text: async () => 'Friendbot is unavailable',
+      text: async () => rawBody,
+    } as unknown as Response);
+
+    render(
+      <BrowserRouter>
+        <AccountMenu address={address} />
+      </BrowserRouter>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Fund with Friendbot/i }));
+
+    const plainMessage = 'Friendbot is unavailable right now. Try again later.';
+    await waitFor(() => expect(mockAnnounce).toHaveBeenCalledWith(plainMessage, 'alert'));
+    expect(mockAnnounce).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(plainMessage).getAttribute('role')).toBeNull();
+    expect(screen.queryByText(rawBody)).toBeNull();
+    expect(screen.queryByText(/temporarily unavailable/)).toBeNull();
+  });
+
+  it('maps an already-funded account to a plain message, never the raw problem document (#757)', async () => {
+    mockUseBalances.mockReturnValue({
+      xlm: 0n,
+      asset: null,
+      assetCode: 'XLM',
+      isUnfunded: true,
+      loading: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+    const rawBody = JSON.stringify({
+      type: 'https://stellar.org/horizon-errors/transaction_failed',
+      title: 'Transaction Failed',
+      status: 400,
+      detail: 'createAccountAlreadyExist',
+    });
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 400,
+      text: async () => rawBody,
     } as unknown as Response);
 
     render(
@@ -198,10 +241,9 @@ describe('AccountMenu', () => {
     fireEvent.click(screen.getByRole('button', { name: /Fund with Friendbot/i }));
 
     await waitFor(() =>
-      expect(mockAnnounce).toHaveBeenCalledWith('Friendbot is unavailable', 'alert'),
+      expect(mockAnnounce).toHaveBeenCalledWith('This account is already funded.', 'alert'),
     );
-    expect(mockAnnounce).toHaveBeenCalledTimes(1);
-    expect(screen.getByText('Friendbot is unavailable').getAttribute('role')).toBeNull();
+    expect(screen.queryByText(/createAccountAlreadyExist/)).toBeNull();
   });
 
   it('announces the new balance once after a manual refresh', async () => {

@@ -18,16 +18,18 @@ import { DescriptionBand, MetadataPanel } from "../components/programme/Programm
 import { useProgrammeMetadata } from "../hooks/useProgrammeMetadata";
 import { AddToCalendar, AddressChip, Badge, Card, Deadline, List, ListRow, Notice, PageHead, SampleTag, StatTile } from "../components/ui";
 import { useSoroban } from "../context/useSoroban";
-import { useContractRead, useContractResult, useIndexedList, useProgramme, type ContractRead } from "../hooks";
+import { usePageTitle } from "../hooks/usePageTitle";
+import { useContractRead, useContractResult, useIndexedList, useProgramme, useProgrammePaused, type ContractRead } from "../hooks";
 import { useContractTokenBalance } from "../hooks/useProgrammeBalance";
 import { useLedgerCloseTime } from "../hooks/useLedgerCloseTime";
+import { useProgrammeAsset } from "../hooks/useProgrammeAsset";
 import { balanceDiscrepancy, expectedContractBalance } from "../lib/contractBalance";
 import { fetchProgrammes } from "../lib/indexer";
 import { directoryHref } from "../lib/programmeView";
 import { formatAmount, percentOf } from "../lib/amount";
 import { formatFigure, isSampleProgrammeId, programmeRouteState } from "../lib/programmeView";
 import { registryVerificationCopy } from "../lib/registryVerification";
-import { FIXTURE_ASSET_CODE, FIXTURE_PROGRAMMES, chainFor } from "../fixtures/programmes";
+import { FIXTURE_PROGRAMMES, chainFor } from "../fixtures/programmes";
 import { readFeeSwept, readNothingToSweep } from "../lib/sweepActions";
 import { fetchTokenName, parseTokenName } from "../lib/token";
 import { isRpcFailure } from "../lib/rpcHealth";
@@ -81,8 +83,6 @@ const timelineSteps: TimelineStep[] = [
   },
 ];
 
-/** The unit every amount on this page is labelled with. */
-const ASSET_LABEL = "XLM";
 const formatAddress = (address: string) =>
   `${address.slice(0, 8)}...${address.slice(-8)}`;
 
@@ -189,6 +189,8 @@ const ProgrammeDetailBody = ({ programmeId, programme, isDefault, isRegistered }
   // off and the page is filled from the fixture set instead, tagged Sample
   // data. This is decided before the reads so their `enabled` flags can use it.
   const isSample = isSampleProgrammeId(programmeId);
+  // Empty while the token name is loading: a figure with no unit beats a wrong one.
+  const asset = useProgrammeAsset(programmeId) ?? "";
 
   const config = useContractResult(() => programme.get_config(), [programme], {
     enabled: !isSample,
@@ -324,7 +326,6 @@ const ProgrammeDetailBody = ({ programmeId, programme, isDefault, isRegistered }
     };
     // Deadlines are anchored to the page's clock; recomputing per tick keeps
     // the phase bar honest as time passes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isSample, sampleChain, sampleEntry, nowMs]);
 
   const sampleFigures: ProgrammeFigures | null = useMemo(() => {
@@ -383,7 +384,7 @@ const ProgrammeDetailBody = ({ programmeId, programme, isDefault, isRegistered }
     refunded.error ||
     swept.error
   );
-  const refetchMoney = () => {
+  const refetchMoney = useCallback(() => {
     if (isSample) return;
     budget.refetch();
     fee.refetch();
@@ -393,7 +394,17 @@ const ProgrammeDetailBody = ({ programmeId, programme, isDefault, isRegistered }
     refunded.refetch();
     swept.refetch();
     contractBalance.refetch();
-  };
+  }, [
+    isSample,
+    budget.refetch,
+    fee.refetch,
+    contributed.refetch,
+    granted.refetch,
+    released.refetch,
+    refunded.refetch,
+    swept.refetch,
+    contractBalance.refetch,
+  ]);
 
   // Track when both core reads last settled together. Using state rather than
   // a ref so it drives a re-render when the chip's age label needs updating,
@@ -410,13 +421,15 @@ const ProgrammeDetailBody = ({ programmeId, programme, isDefault, isRegistered }
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setLastReadAt(Date.now());
     }
-    // We deliberately depend only on coreFetching so this fires when a fetch
-    // completes, not on every render. coreReady is stable once true.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [coreFetching, isSample]);
+    // coreReady is included so a read that settles after coreFetching has
+    // already gone false (data arriving on a later tick) still stamps the time.
+  }, [coreFetching, coreReady, isSample]);
 
   // Bumped after a creator write so the paused banner re-reads with the rest.
   const [chainVersion, setChainVersion] = useState(0);
+
+  // One shared read of `is_paused`, also used by the banner and the sheets.
+  const { paused } = useProgrammePaused(isSample ? null : programme, chainVersion);
 
   const handleRefetch = useCallback(() => {
     if (isSample) return;
@@ -425,8 +438,7 @@ const ProgrammeDetailBody = ({ programmeId, programme, isDefault, isRegistered }
     config.refetch();
     refetchMoney();
     setChainVersion((version) => version + 1);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase.refetch, config.refetch, isSample]);
+  }, [phase.refetch, config.refetch, isSample, refetchMoney]);
 
   const phaseName = phaseTag ?? "Loading";
   const activeDeadline = configData ? nextDeadline(configData, nowMs) : null;
@@ -442,6 +454,7 @@ const ProgrammeDetailBody = ({ programmeId, programme, isDefault, isRegistered }
   const displayName = isSample
     ? (sampleEntry?.name ?? "Programme detail")
     : (indexEntry?.name ?? "Programme detail");
+  usePageTitle(displayName);
   const createdLedger = isSample
     ? (sampleEntry?.createdLedger ?? null)
     : (indexEntry?.createdLedger ?? null);
@@ -484,9 +497,6 @@ const ProgrammeDetailBody = ({ programmeId, programme, isDefault, isRegistered }
         })
       : [];
   }, [configData, nowMs]);
-
-  // Sample programmes pay in the sample asset; real ones in XLM for now.
-  const asset = isSample ? FIXTURE_ASSET_CODE : ASSET_LABEL;
 
   // Expected balance held by the programme contract, derived from its counters.
   const feeSweptKnown = !feeSweepOpen ? false : feeSwept.data;
@@ -686,6 +696,7 @@ const ProgrammeDetailBody = ({ programmeId, programme, isDefault, isRegistered }
             refundsOpen={refundsOpen}
             refundable={refundable > ZERO ? formatAmount(refundable, { asset }) : null}
             verified={!isSample ? (isRegistered.error ? false : isRegistered.data) : true}
+            paused={paused}
             creator={config.data?.creator ?? null}
             onChanged={handleRefetch}
             sweep={{
@@ -953,6 +964,8 @@ const ProgrammeDetailBody = ({ programmeId, programme, isDefault, isRegistered }
 const ProgrammeAddressGate = ({ programmeId, programme, isDefault }: Omit<ProgrammeDetailBodyProps, "isRegistered">) => {
   const { registry } = useSoroban();
   const location = useLocation();
+  // Neutral title until the body knows the programme's name (set below).
+  usePageTitle('Programme');
 
   // A sample has no contract to ask about: it goes straight to the body, which
   // fills it from the sample data.
