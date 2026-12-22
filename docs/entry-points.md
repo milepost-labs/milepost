@@ -38,6 +38,7 @@ CI keeps this list complete: `scripts/check-entry-points-docs.py` compares the f
 | `apply(applicant, requested, metadata_hash)` | `applicant` | Open | Refused | `WrongPhase`, `Cancelled`, `InvalidAmount`, `AlreadyApplied` |
 | `review(reviewer, applicant, approved)` | `reviewer` (must be a reviewer) | Review | Refused | `WrongPhase`, `Cancelled`, `NotAuthorized`, `AlreadyFinalized`, `Withdrawn`, `InvalidAmount`, `ExceedsRequested` |
 | `finalize(applicant, payee, mode)` | Permissionless | Review or Settled | Refused | `WrongPhase`, `Cancelled`, `AlreadyFinalized`, `Withdrawn`, `QuorumNotReached`, `BelowMinimumAward`, `PayeeNotVerified`, `OpenPayeeNotRecipient`, `InsufficientBudget` |
+| `cancel()` | Creator | Any time before settlement | Allowed | `NotAuthorized`, `AlreadyCancelled`, `WrongPhase` |
 | `withdraw(applicant)` | `applicant` | Before their application is finalized | Allowed | `AlreadyFinalized`, `Withdrawn` |
 | `spend(recipient, payee, amount)` | `recipient` | Before the sweep deadline | Refused | `SpendWindowClosed`, `InvalidAmount`, `PayeeNotVerified`, `InsufficientAllocation` |
 | `release(recipient, attestation, attester)` | Permissionless (pays the award's payee) | Before the release deadline, not cancelled | Refused | `Cancelled`, `ReleaseWindowClosed`, `NotAuthorized`, `AttestationAlreadyUsed`, `AttestationInvalid`, `AwardFullyReleased`, `PolicyNotInstalled` |

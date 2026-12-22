@@ -194,6 +194,8 @@ const ProgrammeDetailBody = ({ programmeId, programme, isDefault, isRegistered }
 
   const config = useContractResult(() => programme.get_config(), [programme], {
     enabled: !isSample,
+    contract: 'program',
+    cacheKey: `${programmeId}:get_config`,
   });
   // The creator's description, resolved once from the hash the programme committed to.
   const metadata = useProgrammeMetadata(
@@ -201,33 +203,43 @@ const ProgrammeDetailBody = ({ programmeId, programme, isDefault, isRegistered }
   );
   const phase = useContractResult(() => programme.get_phase(), [programme], {
     enabled: !isSample,
+    contract: 'program',
+    cacheKey: `${programmeId}:get_phase`,
   });
   const budget = useContractResult(() => programme.budget(), [programme], {
     enabled: !isSample,
+    contract: 'program',
+    cacheKey: `${programmeId}:budget`,
   });
   const fee = useContractResult(() => programme.fee(), [programme], {
     enabled: !isSample,
+    contract: 'program',
+    cacheKey: `${programmeId}:fee`,
   });
   const contributed = useContractRead(
     () => programme.total_contributed(),
     [programme],
-    { enabled: !isSample },
+    { enabled: !isSample, contract: 'program', cacheKey: `${programmeId}:total_contributed` },
   );
   const granted = useContractRead(() => programme.total_granted(), [programme], {
     enabled: !isSample,
+    contract: 'program',
+    cacheKey: `${programmeId}:total_granted`,
   });
   const released = useContractRead(
     () => programme.total_released(),
     [programme],
-    { enabled: !isSample },
+    { enabled: !isSample, contract: 'program', cacheKey: `${programmeId}:total_released` },
   );
   const refunded = useContractRead(
     () => programme.total_refunded(),
     [programme],
-    { enabled: !isSample },
+    { enabled: !isSample, contract: 'program', cacheKey: `${programmeId}:total_refunded` },
   );
   const swept = useContractRead(() => programme.total_swept(), [programme], {
     enabled: !isSample,
+    contract: 'program',
+    cacheKey: `${programmeId}:total_swept`,
   });
   const contractBalance = useContractTokenBalance(
     config.data?.token ?? null,
@@ -243,7 +255,7 @@ const ProgrammeDetailBody = ({ programmeId, programme, isDefault, isRegistered }
   const feeSwept = useContractRead(
     async () => ({ result: await readFeeSwept(programme) }),
     [programme],
-    { enabled: feeSweepOpen },
+    { enabled: feeSweepOpen, contract: 'program', cacheKey: `${programmeId}:fee_swept` },
   );
   const refetchFeeSwept = feeSwept.refetch;
 
@@ -253,7 +265,7 @@ const ProgrammeDetailBody = ({ programmeId, programme, isDefault, isRegistered }
   const nothingToSweep = useContractRead(
     async () => ({ result: await readNothingToSweep(programme) }),
     [programme],
-    { enabled: sweepDeadlinePassed === true },
+    { enabled: sweepDeadlinePassed === true, contract: 'program', cacheKey: `${programmeId}:nothing_to_sweep` },
   );
   const refetchNothingToSweep = nothingToSweep.refetch;
 

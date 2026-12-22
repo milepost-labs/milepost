@@ -83,7 +83,7 @@ export const AwardRowItem: FC<AwardRowItemProps> = ({
   const standaloneConfig = useContractResult<ProgrammeConfig>(
     () => programme!.get_config(),
     [programme],
-    { enabled: Boolean(programme && !payeeNames) },
+    { enabled: Boolean(programme && !payeeNames), contract: 'program', cacheKey: `${programmeId}:get_config` },
   );
   const standaloneHashHex = standaloneConfig.data
     ? Buffer.from(standaloneConfig.data.metadata_hash).toString('hex')
@@ -333,7 +333,7 @@ export const AwardsTab: FC<AwardsTabProps> = ({
   const config = useContractResult<ProgrammeConfig>(
     () => programme!.get_config(),
     [programme],
-    { enabled: Boolean(programme) },
+    { enabled: Boolean(programme), contract: 'program', cacheKey: `${programmeId}:get_config` },
   );
   const hashHex = config.data
     ? Buffer.from(config.data.metadata_hash).toString('hex')

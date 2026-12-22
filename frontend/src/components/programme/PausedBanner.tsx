@@ -14,6 +14,7 @@ export function PausedBanner({
   version = 0,
 }: {
   client: ReturnType<typeof useProgramme>['client'];
+  programmeId?: string;
   /** Change it to re-read, e.g. after the creator pauses or resumes. */
   version?: number;
 }) {

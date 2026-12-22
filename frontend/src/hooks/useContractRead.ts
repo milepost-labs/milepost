@@ -32,6 +32,84 @@ export interface ContractReadOptions {
   contract?: ContractName;
   /** Skip the call — for reads that need a connected wallet or a chosen id. */
   enabled?: boolean;
+  /** Stable identity for sharing this simulation with other callers. */
+  cacheKey?: string;
+  /** How long a successful shared result may be reused. */
+  cacheTimeMs?: number;
+}
+
+interface ReadCacheEntry {
+  promise: Promise<{ result: unknown }>;
+  /** `false` means the simulation is still in flight and must always be shared. */
+  settled: boolean;
+  expiresAt: number;
+}
+
+const DEFAULT_CACHE_TIME_MS = 3_000;
+const readCache = new Map<string, ReadCacheEntry>();
+const objectIds = new WeakMap<object, number>();
+let nextObjectId = 1;
+const invalidatedEvents = new WeakMap<Event, Set<string>>();
+
+function cacheIdentity(values: unknown[]): string {
+  return values
+    .map((value) => {
+      if ((typeof value === 'object' && value !== null) || typeof value === 'function') {
+        let id = objectIds.get(value as object);
+        if (!id) {
+          id = nextObjectId++;
+          objectIds.set(value as object, id);
+        }
+        return `object:${id}`;
+      }
+      return `${typeof value}:${String(value)}`;
+    })
+    .join('|') || 'empty';
+}
+
+function scopedKey(contract: ContractName | undefined, cacheKey: string): string {
+  return `${contract ?? 'unknown'}:${cacheKey}`;
+}
+
+/** Drop cached simulations for a contract after a successful write. */
+export function invalidateContractReads(contract?: ContractName): void {
+  if (!contract) {
+    readCache.clear();
+    return;
+  }
+  for (const key of readCache.keys()) {
+    if (key.startsWith(`${contract}:`)) readCache.delete(key);
+  }
+}
+
+function sharedRead<T>(key: string, run: () => Promise<{ result: T }>, cacheTimeMs: number): Promise<{ result: T }> {
+  const now = Date.now();
+  const existing = readCache.get(key);
+  // A simulation can take longer than the result's cache lifetime. It is still
+  // the same in-flight read, so callers must share it until it settles.
+  if (existing && (!existing.settled || existing.expiresAt > now)) {
+    return existing.promise as Promise<{ result: T }>;
+  }
+  if (existing) readCache.delete(key);
+
+  const promise = run();
+  const entry: ReadCacheEntry = {
+    promise: promise as Promise<{ result: unknown }>,
+    settled: false,
+    expiresAt: Number.POSITIVE_INFINITY,
+  };
+  readCache.set(key, entry);
+  void promise.then(
+    () => {
+      if (readCache.get(key)?.promise !== promise) return;
+      entry.settled = true;
+      entry.expiresAt = Date.now() + cacheTimeMs;
+    },
+    () => {
+      if (readCache.get(key)?.promise === promise) readCache.delete(key);
+    },
+  );
+  return promise;
 }
 
 /**
@@ -68,7 +146,7 @@ export function useContractRead<T>(
   deps: unknown[],
   options: ContractReadOptions = {},
 ): ContractRead<T> {
-  const { enabled = true } = options;
+  const { enabled = true, contract, cacheKey, cacheTimeMs = DEFAULT_CACHE_TIME_MS } = options;
 
   // The answer is stored beside the deps it belongs to. A render whose deps
   // differ from the stored ones sees no data and no error at once, instead of
@@ -87,7 +165,7 @@ export function useContractRead<T>(
     return () => {
       mounted.current = false;
     };
-  }, []);
+  }, [cacheKey, cacheTimeMs, contract]);
 
   // Kept in refs so a caller passing an inline closure does not retrigger the
   // fetch on every render. Synced in an effect rather than during render —
@@ -105,7 +183,9 @@ export function useContractRead<T>(
     const runDeps = depsRef.current;
 
     try {
-      const response = await callRef.current();
+      const response = cacheKey
+        ? await sharedRead(scopedKey(contract, `${cacheKey}:${cacheIdentity(runDeps)}`), callRef.current, cacheTimeMs)
+        : await callRef.current();
       reportRpcSuccess();
       if (!mounted.current || current !== generation.current) return;
       setSettled({ deps: runDeps, data: response.result, error: null, archived: false });
@@ -124,7 +204,7 @@ export function useContractRead<T>(
     } finally {
       if (mounted.current && current === generation.current) setRefetching(false);
     }
-  }, []);
+  }, [cacheKey, cacheTimeMs, contract]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -132,13 +212,36 @@ export function useContractRead<T>(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, run, ...deps]);
 
+  useEffect(() => {
+    if (!enabled || !cacheKey || typeof window === 'undefined') return;
+    const refresh = (event: Event) => {
+      const detail = (event as CustomEvent<{ contract?: ContractName }>).detail;
+      if (detail?.contract && detail.contract !== contract) return;
+      // Every read hook hears the same DOM event. Invalidate once, then let all
+      // hooks join the newly-started shared simulation instead of each listener
+      // deleting the cache immediately before the next listener reads it.
+      const scope = contract ?? 'unknown';
+      const eventScopes = invalidatedEvents.get(event) ?? new Set<string>();
+      if (!eventScopes.has(scope)) {
+        eventScopes.add(scope);
+        invalidatedEvents.set(event, eventScopes);
+        invalidateContractReads(contract);
+      }
+      setRefetching(true);
+      void run();
+    };
+    window.addEventListener('milepost:transaction-success', refresh);
+    return () => window.removeEventListener('milepost:transaction-success', refresh);
+  }, [cacheKey, contract, enabled, run]);
+
   // Refetch is user-initiated rather than an effect, so setting state here is
   // both safe and necessary — the error needs clearing for a second attempt.
   const refetch = useCallback(() => {
+    if (cacheKey) readCache.delete(scopedKey(contract, `${cacheKey}:${cacheIdentity(depsRef.current)}`));
     setRefetching(true);
     setSettled((previous) => (previous ? { ...previous, error: null, archived: false } : previous));
     void run();
-  }, [run]);
+  }, [cacheKey, contract, run]);
 
   const current = settled && sameDeps(settled.deps, deps) ? settled : null;
 

@@ -35,14 +35,17 @@ type Change = { kind: 'add' | 'remove'; address: string };
  * an address, the programme says whether it is a verifier now, and only the
  * change that makes sense is offered.
  */
-export function VerifiersAction({ client, phase, verified, onChanged }: CreatorContext) {
+export function VerifiersAction({ programmeId, client, phase, verified, onChanged }: CreatorContext) {
   const { attest } = useSoroban();
   const [editing, setEditing] = useState(false);
   const [input, setInput] = useState('');
   const [checked, setChecked] = useState<string | null>(null);
   const [change, setChange] = useState<Change | null>(null);
 
-  const config = useContractResult(() => client.get_config(), [client]);
+  const config = useContractResult(() => client.get_config(), [client], {
+    contract: 'program',
+    cacheKey: `${programmeId}:get_config`,
+  });
   // A restricted schema's authority has to stay a verifier or no tranche could
   // ever be released. The contract only checks that at deployment, so the page
   // guards removal itself.

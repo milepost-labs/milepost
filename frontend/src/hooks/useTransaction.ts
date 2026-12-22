@@ -217,7 +217,7 @@ export function useTransaction<T = unknown>(
       setResult(sent.result);
       setPhase('success');
       if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('milepost:transaction-success'));
+        window.dispatchEvent(new CustomEvent('milepost:transaction-success', { detail: { contract } }));
       }
       onSuccess?.(sent.result);
       return sent.result;
@@ -257,7 +257,7 @@ export function useTransaction<T = unknown>(
         setResult(sent.result);
         setPhase('success');
         if (typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('milepost:transaction-success'));
+          window.dispatchEvent(new CustomEvent('milepost:transaction-success', { detail: { contract } }));
         }
         onSuccess?.(sent.result);
         return sent.result;

@@ -63,7 +63,7 @@ describe('PartialRefundSheet — failure announcements (#755)', () => {
 
     fireEvent.change(screen.getByLabelText('Amount to claim'), { target: { value: '5' } });
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Sign and claim refund' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign and claim' }));
 
     await waitFor(() =>
       expect(mocks.announce).toHaveBeenCalledWith(

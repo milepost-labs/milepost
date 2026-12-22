@@ -16,8 +16,11 @@ import type { CreatorContext } from './CreatorActions';
  * the programme is cancelled, where refunds are already open and the contract
  * would refuse it.
  */
-export function PauseAction({ client, phase, verified, onChanged }: CreatorContext) {
-  const paused = useContractRead(() => client.is_paused(), [client]);
+export function PauseAction({ programmeId, client, phase, verified, onChanged }: CreatorContext) {
+  const paused = useContractRead(() => client.is_paused(), [client], {
+    contract: 'program',
+    cacheKey: `${programmeId}:is_paused:0`,
+  });
   // Fixed when the sheet opens: `paused` refetches on success, and wording read
   // from it afterwards would describe the opposite of what just happened.
   const [pausing, setPausing] = useState(true);

@@ -24,7 +24,10 @@ function matchesId(typed: string, programmeId: string): boolean {
  * NotCancellable) or once it is already cancelled; the reason says which.
  */
 export function CancelAction({ programmeId, client, phase, verified, onChanged }: CreatorContext) {
-  const released = useContractRead(() => client.total_released(), [client]);
+  const released = useContractRead(() => client.total_released(), [client], {
+    contract: 'program',
+    cacheKey: `${programmeId}:total_released`,
+  });
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState('');
 

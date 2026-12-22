@@ -4498,7 +4498,10 @@ fn restricted_schema_with_authority_not_verifier_is_rejected() {
     let err = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let _ = setup_with_schema(2, 3, true, false);
     }));
-    assert!(err.is_err(), "restricted schema without authority as verifier must fail");
+    assert!(
+        err.is_err(),
+        "restricted schema without authority as verifier must fail"
+    );
 }
 
 #[test]

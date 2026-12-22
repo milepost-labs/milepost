@@ -1,6 +1,6 @@
 import { Buffer } from 'buffer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { RecipientAwardFixture } from '../../fixtures/recipientFixtures';
 import { AwardCard } from './AwardCard';
@@ -14,6 +14,9 @@ const mocks = vi.hoisted(() => ({ paused: false }));
 
 vi.mock('../../context/useAnnouncer', () => ({ useAnnouncer: () => vi.fn() }));
 vi.mock('../../hooks/useProgrammeAsset', () => ({ useProgrammeAsset: () => 'XLM' }));
+vi.mock('../../hooks/useProgrammePaused', () => ({
+  useProgrammePaused: () => ({ paused: mocks.paused, loading: false, reason: mocks.paused ? 'Programme is paused.' : null }),
+}));
 vi.mock('../../lib/attestationSearch', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/attestationSearch')>()),
   searchAttestations: vi.fn(async () => []),
@@ -31,10 +34,9 @@ vi.mock('../../context/useWallet', () => ({
 }));
 
 vi.mock('../../context/useSoroban', () => {
-  const soroban = {
-    programmeAt: () => ({
-      options: { contractId: PROGRAMME_ID },
-      get_phase: vi.fn(async () => ({ result: { unwrap: () => ({ tag: 'Settled' }) } })),
+  const programme = {
+      options: { contractId: `C${'P'.repeat(55)}` },
+      get_phase: vi.fn(async () => ({ result: { unwrap: () => ({ tag: 'Open' }) } })),
       get_config: vi.fn(async () => ({
         result: {
           unwrap: () => ({
@@ -46,7 +48,9 @@ vi.mock('../../context/useSoroban', () => {
       is_verifier: vi.fn(async () => ({ result: true })),
       is_spent: vi.fn(async () => ({ result: false })),
       is_paused: vi.fn(async () => ({ result: mocks.paused })),
-    }),
+  };
+  const soroban = {
+    programmeAt: () => programme,
     attest: {
       options: { contractId: `C${'A'.repeat(55)}` },
       verify: vi.fn(async () => ({ result: true })),
@@ -60,17 +64,16 @@ function baseAward(overrides: Partial<RecipientAwardFixture> = {}): RecipientAwa
   return {
     programmeId: PROGRAMME_ID,
     programmeName: 'Test Grant',
-    funderName: 'Funder',
+    recipient: RECIPIENT,
     condition: 'Deliver milestone',
-    granted: 300_000_000n,
-    released: 100_000_000n,
+    granted: '300000000',
+    released: '100000000',
     tranches: 3,
     tranchesReleased: 1,
+    updatedLedger: 0,
     mode: 'Open',
     payee: null,
-    policyAddress: null,
-    proofReady: true,
-    releaseDeadline: Math.floor(Date.now() / 1000) + 86_400,
+    attestationReady: true,
     ...overrides,
   };
 }
@@ -83,7 +86,7 @@ describe('AwardCard remaining paths', () => {
   it('shows released, proven, waiting, and locked tranche states', () => {
     render(
       <MemoryRouter>
-        <AwardCard award={baseAward({ proofReady: true })} sampleDelayMs={0} />
+        <AwardCard award={baseAward({ attestationReady: true })} sampleDelayMs={0} />
       </MemoryRouter>,
     );
     expect(screen.getByText('Released')).toBeTruthy();
@@ -92,7 +95,7 @@ describe('AwardCard remaining paths', () => {
 
     render(
       <MemoryRouter>
-        <AwardCard award={baseAward({ proofReady: false })} sampleDelayMs={0} />
+        <AwardCard award={baseAward({ attestationReady: false })} sampleDelayMs={0} />
       </MemoryRouter>,
     );
     expect(screen.getByText('Waiting on a verifier')).toBeTruthy();
@@ -105,9 +108,8 @@ describe('AwardCard remaining paths', () => {
         <AwardCard award={baseAward()} sampleDelayMs={0} />
       </MemoryRouter>,
     );
-    await waitFor(() => {
-      expect(screen.getByText(/paused/i)).toBeTruthy();
-    });
+    fireEvent.click(screen.getByRole('button', { name: 'Release tranche' }));
+    expect((screen.getByRole('button', { name: 'Sign and release' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('renders restricted mode description when award mode is Restricted', () => {

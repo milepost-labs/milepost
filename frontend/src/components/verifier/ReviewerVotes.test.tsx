@@ -28,8 +28,7 @@ vi.mock('../../context/useWallet', () => ({
 }));
 
 vi.mock('../../context/useSoroban', () => {
-  const soroban = {
-    programmeAt: () => ({
+  const programme = {
       is_reviewer: vi.fn(async () => ({ result: mocks.isReviewer })),
       get_phase: vi.fn(async () => ({ result: { unwrap: () => ({ tag: mocks.phase }) } })),
       get_config: vi.fn(async () => ({
@@ -47,13 +46,15 @@ vi.mock('../../context/useSoroban', () => {
             requested: 100_000_000n,
             finalized: false,
             withdrawn: false,
-            votes: 0,
+            votes: [],
           }),
         },
       })),
       get_vote: vi.fn(async () => ({ result: null })),
       review: mocks.reviewFn,
-    }),
+  };
+  const soroban = {
+    programmeAt: () => programme,
   };
   return { useSoroban: () => soroban };
 });
@@ -62,7 +63,9 @@ function renderVotes() {
   return render(
     <MemoryRouter>
       <ReviewerVotes
-        reviewerOf={[{ id: PROGRAMME_ID, name: 'Test Programme', phase: mocks.phase }]}
+        reviewerOf={[{ id: PROGRAMME_ID, name: 'Test Programme', phase: mocks.phase, isVerifier: false, isReviewer: true }]}
+        allProgrammes={[]}
+        initialProgrammeId={PROGRAMME_ID}
       />
     </MemoryRouter>,
   );
@@ -100,14 +103,12 @@ describe('ReviewerVotes remaining paths', () => {
     const voteBtn = await screen.findByRole('button', { name: /Vote/i });
     fireEvent.click(voteBtn);
 
-    const amountInput = await screen.findByRole('textbox');
+    const amountInput = (await screen.findAllByRole('textbox')).at(-1)!;
     fireEvent.change(amountInput, { target: { value: '50' } });
-    const submitBtn = screen.getByRole('button', { name: /Sign and submit vote/i });
+    const submitBtn = screen.getByRole('button', { name: /Submit vote/i });
     fireEvent.click(submitBtn);
 
-    await waitFor(() => {
-      expect(screen.getByText(/cannot exceed what the applicant requested/i)).toBeTruthy();
-    });
+    expect(screen.getAllByText(/cannot exceed what the applicant requested/i).length).toBeGreaterThan(0);
     expect(mocks.reviewFn).not.toHaveBeenCalled();
   });
 });

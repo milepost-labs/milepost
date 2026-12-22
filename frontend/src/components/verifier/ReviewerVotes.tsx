@@ -59,10 +59,12 @@ function VoteRow({ programmeId, applicant, gate, quorum }: VoteRowProps) {
     { contract: 'program' },
   );
   const voteRead = useContractRead<bigint | null>(
-    () =>
-      programme
-        .get_vote({ applicant: applicant.address, reviewer: address ?? '' })
-        .then((result) => ({ result: result.result ?? null })),
+    () => {
+      const reader = programme as unknown as {
+        get_vote: (args: { applicant: string; reviewer: string }) => Promise<{ result: bigint | null }>;
+      };
+      return reader.get_vote({ applicant: applicant.address, reviewer: address ?? '' });
+    },
     [programme, applicant.address, address],
     { contract: 'program', enabled: Boolean(address) },
   );

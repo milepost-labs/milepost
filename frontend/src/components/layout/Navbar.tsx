@@ -16,6 +16,7 @@ import { AccountMenu } from './AccountMenu';
 import { LogoMark } from './LogoMark';
 import { SignInSheet } from './SignInSheet';
 import { ThemeToggle } from './ThemeToggle';
+import { preloadRoute } from '../../lib/routeLoaders';
 import './Navbar.css';
 
 const SECTION_ICONS: Record<NavSectionKey, LucideIcon> = {
@@ -40,6 +41,8 @@ const SectionLinks = ({ current, className }: { current: NavSectionKey | null; c
         <Link
           key={section.key}
           to={section.path}
+          onPointerEnter={() => preloadRoute(section.path)}
+          onFocus={() => preloadRoute(section.path)}
           className={`${className}__link`}
           aria-current={isCurrent ? 'page' : undefined}
         >
@@ -112,7 +115,12 @@ export const Navbar = () => {
             </span>
             <ThemeToggle />
             {isHome ? (
-              <Link to="/directory" className="btn-primary app-header__cta">
+              <Link
+                to="/directory"
+                className="btn-primary app-header__cta"
+                onPointerEnter={() => preloadRoute('/directory')}
+                onFocus={() => preloadRoute('/directory')}
+              >
                 Launch app
                 <ArrowRight aria-hidden="true" />
               </Link>
@@ -136,6 +144,8 @@ export const Navbar = () => {
               <Link
                 key={page.path}
                 to={page.path}
+                onPointerEnter={() => preloadRoute(page.path)}
+                onFocus={() => preloadRoute(page.path)}
                 className="subnav__link"
                 aria-current={currentPage?.path === page.path ? 'page' : undefined}
               >

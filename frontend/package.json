@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "bundle:visualize": "node scripts/visualize-bundle.mjs",
     "lint": "eslint .",
     "test:lint-rules": "node --test eslint-rules/*.test.mjs",
     "check:unused": "npm run check:unused:code && npm run check:unused:public",
