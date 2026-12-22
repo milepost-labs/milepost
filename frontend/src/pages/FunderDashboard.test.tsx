@@ -72,6 +72,7 @@ describe('Funding dashboard', () => {
     const stats = screen.getByRole('region', { name: 'Your funding' });
     const tile = (label: string) => within(stats).getByText(label).parentElement as HTMLElement;
     await waitFor(() => expect(tile('Contributed').textContent).toContain('3,500USDC'));
+    expect(tile('Contributed').querySelector('.ui-stat-tile__value')?.getAttribute('aria-label')).toBe('3500 USDC');
     expect(tile('Contributed').textContent).toContain('Across 3 programmes');
     // 220 from SME microgrants + 495 from the cancelled flood programme.
     expect(tile('Refundable now').textContent).toContain('715USDC');

@@ -50,14 +50,27 @@ const formatXlm = (amount: bigint) => formatAmount(amount, { asset: 'XLM' });
  * stores no such list. The awarded-tranche denominator is not part of
  * `record.get`, so it is shown only when a source has supplied it.
  */
-export function standingStats(standing: StandingAggregate): { label: string; value: string }[] {
+export interface StandingStat {
+  label: string;
+  value: string;
+  /** Raw stroops amount for a money tile, so it can derive its spoken form. */
+  amount?: bigint;
+  asset?: string | null;
+}
+
+export function standingStats(standing: StandingAggregate): StandingStat[] {
   const delivered =
     standing.tranchesAwarded === undefined
       ? String(standing.tranchesReleased)
       : `${standing.tranchesReleased} of ${standing.tranchesAwarded}`;
   return [
     { label: 'Programmes that funded you', value: String(standing.programmes) },
-    { label: 'Total received', value: formatXlm(standing.totalReceived) },
+    {
+      label: 'Total received',
+      value: formatXlm(standing.totalReceived),
+      amount: standing.totalReceived,
+      asset: 'XLM',
+    },
     { label: 'Tranches delivered', value: delivered },
   ];
 }

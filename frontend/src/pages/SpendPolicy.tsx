@@ -392,10 +392,18 @@ export const SpendPolicy = () => {
                 label="Cap left this period"
                 value={formatAmount(summary.remaining ?? 0n)}
                 unit={unit}
+                amount={summary.remaining ?? 0n}
+                asset={unit}
                 hint={`of ${formatAmount(configuredPolicy.cap)}`}
                 highlight
               />
-              <StatTile label="Spent this period" value={formatAmount(configuredPolicy.spent)} unit={unit} />
+              <StatTile
+                label="Spent this period"
+                value={formatAmount(configuredPolicy.spent)}
+                unit={unit}
+                amount={configuredPolicy.spent}
+                asset={unit}
+              />
               <StatTile label="Period" value={currentPeriodDays ?? '—'} unit="days" hint="The cap resets each period" />
             </div>
           )}

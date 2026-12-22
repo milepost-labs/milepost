@@ -286,6 +286,8 @@ function RebuiltReceipt({
             label="This address has given"
             value={byDonor.data != null ? formatFigure(byDonor.data) : '—'}
             unit={asset ?? undefined}
+            amount={byDonor.data}
+            asset={asset}
             hint="To this programme, in total"
           />
           <StatTile

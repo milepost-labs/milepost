@@ -101,6 +101,12 @@ describe('standing aggregates', () => {
     expect(screen.getByText('5 of 9')).toBeTruthy();
   });
 
+  it('lets the money tile produce its own spoken form from the amount (#859)', () => {
+    render(<StandingStats standing={STANDING_FIXTURE} />);
+
+    expect(screen.getByText('4,630.00 XLM').getAttribute('aria-label')).toBe('4630 XLM');
+  });
+
   it('shows the count alone when the chain supplies no denominator', () => {
     render(<StandingStats standing={{ programmes: 3, tranchesReleased: 5, totalReceived: 46_300_000_000n }} />);
 

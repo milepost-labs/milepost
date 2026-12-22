@@ -85,6 +85,32 @@ describe('StatTile', () => {
     expect(screen.getByText('3 tranches per award')).toBeTruthy();
     expect(container.firstElementChild?.className).toContain('ui-stat-tile--highlight');
   });
+
+  it('derives a spoken form from an amount and asset (#859)', () => {
+    const { container } = render(
+      <StatTile label="Released" value="12,500" unit="USDC" amount={125_000_000_000n} asset="USDC" />,
+    );
+    expect(container.querySelector('.ui-stat-tile__value')?.getAttribute('aria-label')).toBe('12500 USDC');
+  });
+
+  it('joins the spoken forms for a tile showing several assets (#859)', () => {
+    const { container } = render(
+      <StatTile
+        label="Contributed"
+        value="multi"
+        amounts={[
+          { amount: 1_000_000_000n, asset: 'USDC' },
+          { amount: 2_000_000_000n, asset: 'XLM' },
+        ]}
+      />,
+    );
+    expect(container.querySelector('.ui-stat-tile__value')?.getAttribute('aria-label')).toBe('100 USDC, 200 XLM');
+  });
+
+  it('leaves the value unlabelled when it is not a money figure', () => {
+    const { container } = render(<StatTile label="Period" value="30" unit="days" />);
+    expect(container.querySelector('.ui-stat-tile__value')?.getAttribute('aria-label')).toBeNull();
+  });
 });
 
 describe('Receipt', () => {

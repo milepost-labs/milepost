@@ -29,7 +29,13 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
  */
 function perAssetFigure(totals: FundingTotals[], amount: (t: FundingTotals) => bigint) {
   if (totals.length <= 1) {
-    return { value: formatFigure(totals[0] ? amount(totals[0]) : 0n), unit: totals[0]?.asset ?? undefined };
+    const value = totals[0] ? amount(totals[0]) : 0n;
+    return {
+      value: formatFigure(value),
+      unit: totals[0]?.asset ?? undefined,
+      amount: value,
+      asset: totals[0]?.asset ?? null,
+    };
   }
   return {
     value: (
@@ -42,6 +48,7 @@ function perAssetFigure(totals: FundingTotals[], amount: (t: FundingTotals) => b
       </>
     ),
     unit: undefined,
+    amounts: totals.map((t) => ({ amount: amount(t), asset: t.asset ?? null })),
   };
 }
 
