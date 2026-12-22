@@ -604,6 +604,7 @@ describe('VerifierDashboard — sheets, accessible in every step (#696)', () => 
   it('vote: failed', async () => {
     const write = held<undefined>();
     const opener = await openVote(write);
+    await screen.findByText(/^Voting for /);
     write.fail(new Error('HostError: Error(Contract, #2)'));
     expect(await screen.findByText('Vote not recorded')).toBeTruthy();
     expectFocusInSheet('failed');

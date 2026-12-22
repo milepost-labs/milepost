@@ -192,11 +192,6 @@ function VoteRow({ programmeId, applicant, gate, quorum }: VoteRowProps) {
           )}
         </p>
       )}
-      {inputError && (
-        <p id={errorId} className="vote-row__invalid" role="alert">
-          {inputError}
-        </p>
-      )}
       {!readError && !ownVoteError && !closed && application && (
         <Button variant="secondary" disabled={Boolean(gate || actionReason)} onClick={openSheet}>
           {ownVote === null ? 'Vote' : 'Change vote'}

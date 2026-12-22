@@ -284,7 +284,7 @@ describe('Sectors', () => {
       'The district clinic confirms the shifts worked this month, and the health worker gets paid.',
     );
     // Once someone has chosen, later changes are announced.
-    expect(sentence?.getAttribute('aria-live')).toBe('polite');
+    expect(document.querySelector('.lp-sentence-container')?.getAttribute('aria-live')).toBe('polite');
   });
 });
 
