@@ -615,6 +615,8 @@ const ProgrammeDetailBody = ({ programmeId, programme, isDefault, isRegistered }
           label="Contributed"
           value={tileFigure(tile.contributed, tileErrors.contributed)}
           unit={tileUnit(tile.contributed)}
+          amount={tile.contributed}
+          asset={asset}
           hint={
             configData
               ? `${configData.fee_bps / 100}% protocol fee`
@@ -625,12 +627,16 @@ const ProgrammeDetailBody = ({ programmeId, programme, isDefault, isRegistered }
           label="Budget"
           value={tileFigure(tile.budget, tileErrors.budget)}
           unit={tileUnit(tile.budget)}
+          amount={tile.budget}
+          asset={asset}
           hint="Contributed, less the fee"
         />
         <StatTile
           label="Awarded"
           value={tileFigure(tile.granted, tileErrors.granted)}
           unit={tileUnit(tile.granted)}
+          amount={tile.granted}
+          asset={asset}
           hint={
             tile.granted !== null && tile.budget !== null && tile.budget > ZERO
               ? `${Math.round(percentOf(tile.granted, tile.budget))}% of budget`
@@ -641,6 +647,8 @@ const ProgrammeDetailBody = ({ programmeId, programme, isDefault, isRegistered }
           label="Released"
           value={tileFigure(tile.released, tileErrors.released)}
           unit={tileUnit(tile.released)}
+          amount={tile.released}
+          asset={asset}
           hint={
             configData
               ? `${configData.tranches} ${configData.tranches === 1 ? "tranche" : "tranches"} per award`

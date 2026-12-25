@@ -258,7 +258,7 @@ describe('FinalizeAwards — the sheet', () => {
     let sheet = await screen.findByRole('dialog');
     fireEvent.click(within(sheet).getByRole('radio', { name: /Open/ }));
     fireEvent.click(within(sheet).getByRole('button', { name: 'Finalize award' }));
-    await within(sheet).findByText('Award finalized');
+    await within(sheet).findByRole('heading', { name: 'Award finalized', level: 3 });
     expect(programme.finalize).toHaveBeenNthCalledWith(1, {
       applicant: NEXT_APPLICANT,
       payee: NEXT_APPLICANT,
@@ -278,7 +278,7 @@ describe('FinalizeAwards — the sheet', () => {
     expect(within(sheet).getByText('400 XLM')).toBeTruthy();
 
     fireEvent.click(within(sheet).getByRole('button', { name: 'Finalize award' }));
-    await within(sheet).findByText('Award finalized');
+    await within(sheet).findByRole('heading', { name: 'Award finalized', level: 3 });
     expect(programme.finalize).toHaveBeenNthCalledWith(2, {
       applicant: APPLICANT,
       payee: APPLICANT,

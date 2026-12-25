@@ -39,6 +39,12 @@ const root = path.resolve(frontend, '..');
 export const CHECKS = [
   { job: 'bindings', name: 'The app explains every contract error', ci: 'python3 ./scripts/check-error-parity.py', run: 'python3 ./scripts/check-error-parity.py', cwd: 'root' },
   { job: 'bindings', name: 'Build', ci: 'npm run build --prefix frontend', run: 'npm run build' },
+  {
+    job: 'bindings',
+    name: 'Enforce the app bundle size budget',
+    ci: './frontend/scripts/check-bundle-size.sh >> "$GITHUB_STEP_SUMMARY"',
+    run: './scripts/check-bundle-size.sh >> "$GITHUB_STEP_SUMMARY"',
+  },
   { job: 'bindings', name: 'No development-only pages in the build', ci: './frontend/scripts/check-no-dev-pages.sh', run: './scripts/check-no-dev-pages.sh' },
   { job: 'bindings', name: 'Page and component CSS uses design tokens', ci: 'node frontend/scripts/check-design-system.mjs', run: 'node scripts/check-design-system.mjs' },
   { job: 'bindings', name: 'Design-system guard tests', ci: 'npm run test:design-system --prefix frontend', run: 'npm run test:design-system' },
@@ -51,6 +57,7 @@ export const CHECKS = [
   { job: 'bindings', name: 'Tests, with coverage floors', ci: 'npm run test:coverage --prefix frontend', run: 'npm run test:coverage' },
   { job: 'bindings', name: 'npm advisories', ci: './frontend/scripts/check-npm-advisories.sh', run: './scripts/check-npm-advisories.sh' },
   { job: 'accessibility', name: 'Every route with axe, light and dark', ci: 'npm run test:a11y --prefix frontend', run: 'npm run test:a11y' },
+  { job: 'network', name: 'Test the app\'s local lint rules', ci: 'npm run test:lint-rules --prefix frontend', run: 'npm run test:lint-rules' },
   { job: 'network', name: 'Lint, including no testnet literals', ci: 'npm run lint --prefix frontend', run: null, note: 'same command as Lint above' },
   { job: 'network', name: 'Mainnet build carries no sample ids', ci: 'npm run check:mainnet-build --prefix frontend', run: 'npm run check:mainnet-build' },
   { job: 'browser', name: 'Signed-in and signed-out builds', ci: 'npm run build:browser', run: 'npm run build:browser', needs: 'playwright' },

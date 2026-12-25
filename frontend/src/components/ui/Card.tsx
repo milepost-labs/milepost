@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { describeAmount } from '../../lib/amount';
 import './ui.css';
 
 export interface CardProps {
@@ -49,6 +50,11 @@ export function Stat({
   );
 }
 
+export interface StatTileAmount {
+  amount: bigint | string | number;
+  asset: string | null;
+}
+
 export interface StatTileProps {
   label: string;
   value: ReactNode;
@@ -57,17 +63,47 @@ export interface StatTileProps {
   hint?: ReactNode;
   /** One tile per row of stats may carry the accent: the figure that matters most. */
   highlight?: boolean;
+  /**
+   * The raw amount in stroops for a money tile. When supplied, the tile
+   * derives its spoken form with `describeAmount`, so screen readers read the
+   * figure and asset evenly.
+   */
+  amount?: bigint | string | number | null;
+  /** The asset code for `amount`, e.g. "USDC" or "XLM". */
+  asset?: string | null;
+  /** Several per-asset amounts, when one tile shows more than one asset. */
+  amounts?: readonly StatTileAmount[];
 }
 
 /**
  * A figure on its own tile: a label, a large mono number, a line of context.
  * Used in rows of three or four at the top of a page.
+ *
+ * Money tiles pass `amount` and `asset` (or `amounts` when showing several
+ * assets) so the tile announces a spoken form from `describeAmount` instead of
+ * relying on the visible figure and unit being read evenly.
  */
-export function StatTile({ label, value, unit, hint, highlight = false }: StatTileProps) {
+export function StatTile({
+  label,
+  value,
+  unit,
+  hint,
+  highlight = false,
+  amount,
+  asset,
+  amounts,
+}: StatTileProps) {
+  let spoken: string | undefined;
+  if (amounts !== undefined && amounts.length > 0) {
+    spoken = amounts.map((entry) => describeAmount(entry.amount, entry.asset)).join(', ');
+  } else if (amount !== undefined && amount !== null) {
+    spoken = describeAmount(amount, asset ?? 'XLM');
+  }
+
   return (
     <div className={`ui-stat-tile${highlight ? ' ui-stat-tile--highlight' : ''}`}>
       <span className="ui-stat-tile__label">{label}</span>
-      <span className="ui-stat-tile__value numeric">
+      <span className="ui-stat-tile__value numeric" aria-label={spoken}>
         {value}
         {unit && <small>{unit}</small>}
       </span>

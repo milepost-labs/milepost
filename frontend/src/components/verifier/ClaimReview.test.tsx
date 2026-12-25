@@ -56,7 +56,7 @@ vi.mock('../../context/useSoroban', () => {
           },
         };
       }),
-    } as any;
+    };
   const soroban = {
     registry: { is_programme: vi.fn(async () => ({ result: mocks.isProgramme })) },
     attest: {

@@ -10,7 +10,6 @@ import { useAnnouncer } from '../context/useAnnouncer';
 import { useSoroban } from '../context/useSoroban';
 import { useWallet } from '../context/useWallet';
 import { KEEPALIVE_DAYS, isTtlLow, standingStats, type StandingView } from '../lib/standing';
-import { describeAmount } from '../lib/amount';
 import { looksLikeAddress } from '../lib/format';
 import { isFailure } from '../lib/errors';
 import {
@@ -177,14 +176,9 @@ export function StandingStats({ standing }: { standing: StandingView }) {
         <StatTile
           key={stat.label}
           label={stat.label}
-          value={
-            stat.label === 'Total received' ? (
-              // eslint-disable-next-line milepost/no-literal-xlm-unit -- existing use: see formatXlm in src/lib/standing.ts
-              <span aria-label={describeAmount(standing.totalReceived, 'XLM')}>{stat.value}</span>
-            ) : (
-              stat.value
-            )
-          }
+          value={stat.value}
+          amount={stat.amount}
+          asset={stat.asset}
         />
       ))}
     </section>

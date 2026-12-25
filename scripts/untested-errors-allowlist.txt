@@ -25,6 +25,5 @@ policy-spend SpendError::AlreadyConfigured  Never returned by any entry point.
 # out of scope for the check itself (#551); each entry comes out with the PR
 # that adds its test, which the stale-entry rule enforces.
 
-program Error::Overflow  Reachable, test pending (see #551).
 program Error::SchemaAuthorityNotVerifier  Reachable, test pending (see #551).
 program Error::SchemaNotFound  Reachable, test pending (see #551).
