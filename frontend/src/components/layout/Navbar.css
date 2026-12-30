@@ -398,7 +398,7 @@
     align-items: center;
     justify-content: center;
     gap: var(--space-1);
-    min-height: 52px;
+    min-height: var(--tabbar-link-height);
     border-radius: var(--radius-sm);
     color: var(--ink-muted);
     font-size: var(--text-tab);
