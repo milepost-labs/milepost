@@ -41,6 +41,8 @@
   --page-max-width: 1200px;
   --page-gutter: var(--space-6);
   --header-height: 4rem; /* 64px */
+  --tabbar-link-height: 52px;
+  --tabbar-height: calc(var(--tabbar-link-height) + 2 * var(--space-1-5));
   --page-pad-top: var(--space-6);
   --page-pad-bottom: var(--space-10);
   --section-pad-y: var(--space-9);
